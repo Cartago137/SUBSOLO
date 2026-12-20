@@ -1,7 +1,7 @@
-name: Android APK
+name: Android startup diagnostic APK
 on:
   push:
-    branches: [main]
+    branches: [diagnostic/startup]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 25
     env:
       GODOT_VERSION: '4.8'
-      APK_NAME: SUBSOLO-0.1.0.apk
+      APK_NAME: SUBSOLO-0.1.1-diagnostico.apk
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -80,6 +80,8 @@ jobs:
           godot --headless --editor --import --quit
           godot --headless --path . -- --self-test | tee /tmp/subsolo-test.log
           grep -q 'SUBSOLO SELF TEST PASS' /tmp/subsolo-test.log
+          godot --headless --path . -- --probe-smoke | tee /tmp/subsolo-probe.log
+          grep -q 'SUBSOLO DIAGNOSTIC SMOKE PASS' /tmp/subsolo-probe.log
       - name: Build Android APK
         shell: bash
         run: |
@@ -94,7 +96,7 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: SUBSOLO-0.1.0-Android
-          path: build/SUBSOLO-0.1.0.apk
+          name: SUBSOLO-0.1.1-Diagnostico-Android
+          path: build/SUBSOLO-0.1.1-diagnostico.apk
           if-no-files-found: error
           retention-days: 30

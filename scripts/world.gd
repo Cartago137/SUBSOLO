@@ -37,13 +37,18 @@ var visuals_root: Node3D
 var ambient_lights: Array[OmniLight3D] = []
 
 func _ready() -> void:
+	StartupProbe.note("21 • World._ready iniciado")
 	rng.seed = 18952
+	StartupProbe.note("22 • Criando ambiente e iluminação")
 	make_environment()
+	StartupProbe.note("23 • Ambiente criado; montando superfície")
 	visuals_root = Node3D.new()
 	visuals_root.name = "Surface"
 	add_child(visuals_root)
 	make_surface()
+	StartupProbe.note("24 • Superfície criada; montando bunker")
 	make_bunker()
+	StartupProbe.note("25 • Bunker criado; montando jogador")
 	player = Player.new()
 	player.name = "Player"
 	add_child(player)
@@ -51,11 +56,15 @@ func _ready() -> void:
 	player.interacted.connect(interact)
 	player.attacked.connect(attack)
 	player.pause_requested.connect(toggle_pause)
+	StartupProbe.note("26 • Jogador criado; montando HUD")
 	hud = HUD.new()
 	hud.world = self
 	add_child(hud)
+	StartupProbe.note("27 • HUD criado; montando infectados")
 	for p in [Vector3(-24,0.1,-24), Vector3(32,0.1,-12), Vector3(41,0.1,39), Vector3(-39,0.1,25), Vector3(3,0.1,-62)]:
 		spawn_zombie(p)
+	StartupProbe.note("28 • Cena completa montada; aguardando primeiros quadros")
+	confirm_game_running()
 	if not OS.has_feature("android") and not OS.has_feature("ios") and DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	hud.flash("Encontre suprimentos e volte ao abrigo subterrâneo.")
@@ -682,3 +691,7 @@ func verify_selftest_restore() -> void:
 	get_tree().remove_meta("verify_selftest_restore")
 	print("SUBSOLO SELF TEST PASS: aim ray, pickup, costs, expansion, consumption, travel, floor collision, save & reload")
 	get_tree().quit()
+
+func confirm_game_running() -> void:
+	await get_tree().create_timer(2.0).timeout
+	StartupProbe.note("29 • Cena completa permaneceu ativa por 2s")

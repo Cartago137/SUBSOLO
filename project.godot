@@ -2,10 +2,13 @@
 config_version=5
 
 [application]
-config/name="SUBSOLO"
-run/main_scene="res://scenes/main.tscn"
+config/name="SUBSOLO Diagnóstico"
+run/main_scene="res://scenes/diagnostic.tscn"
 config/features=PackedStringArray("4.3", "GL Compatibility")
 config/icon="res://icon.svg"
+
+[autoload]
+StartupProbe="*res://scripts/startup_probe.gd"
 
 [display]
 window/size/viewport_width=1280
