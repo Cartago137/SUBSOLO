@@ -1,4 +1,4 @@
-# SUBSOLO — Alfa 0.2.0 | Vale da Cinza
+# SUBSOLO — Alfa 0.2.1 | Vale da Cinza
 
 Jogo original de sobrevivência FPS, exploração pós-apocalíptica e construção modular de abrigo. Godot 4.8, GDScript, PC e Android arm64. Android usa Mobile/Vulkan (configuração que funcionou no PowerVR BXM-8-256 do aparelho de teste); o fallback OpenGL permanece desativado.
 
@@ -33,11 +33,14 @@ Encontre madeira e sucata, entre na escotilha do Abrigo 07 e instale bateria, fi
 ## Teste
 Na Godot 4.8, importe o projeto e rode F5. CLI:
 ```sh
-godot --headless --path . -- --self-test
+godot --headless --editor --import --quit
+godot --headless --path . --script res://ci/bake_assets.gd
+godot --headless --editor --import --quit
+godot --headless --path . -- --self-test --staged-test
 godot --headless --path . -- --probe-smoke
 godot --headless --path . res://tests/mobile_layout.tscn
 ```
-Os testes validam mecânicas, save, controles simulados, cinco proporções, tempo de recuperação e estados de animação. Não validam desempenho real da GPU nem experiência física de toque.
+Os recursos originais são pré-calculados no build para reduzir a carga inicial; no APK o indicador apresenta o progresso por etapa. Os testes validam a postura frontal, golpe sincronizado e contato do punho, mecânicas, save, controles simulados, cinco proporções, tempo de recuperação e estados de animação. Não validam desempenho real da GPU nem experiência física de toque.
 
 ## Limites do alfa
 O mapa ainda é 240 × 240 unidades com bordas e construção de módulos predefinidos. O novo corpo/articulação é low-poly procedural, não um rig com mocap. Sem multiplayer e sem campanha obrigatória. A nova APK tem pacote independente de debug: saves das versões anteriores não são importados automaticamente; chave persistente ainda pendente.

@@ -128,10 +128,53 @@ func run() -> void:
 	check(avatar.state=="attack","attack animation")
 	avatar.animate(0.5,0.0,false)
 	check(avatar.state=="idle","idle animation")
+	var infected = world.enemies[0].avatar
+	infected.attack_time = 0
+	infected.animate(0.0,0.0,false)
+	for i in range(2):
+		var elbow_local: Vector3 = infected.to_local(infected.forearm[i].global_position)
+		check(elbow_local.z < -0.12,"infected elbow reaches forward, not behind")
+		check(infected.forearm[i].rotation.x > 0.0,"elbow flexes forward")
+	infected.strike()
+	infected.animate(0.22,0.0,false)
+	check(infected.arm[0].rotation.x > 0.9 and infected.arm[1].rotation.x > 0.9,"infected attack reaches forward")
+	var axe = world.player.tool_model
+	axe.begin_strike()
+	axe.pose(0.10,false,false,0.0,0.0)
+	var raised: Vector3 = axe.grip.position
+	axe.pose(0.08,false,false,0.0,0.0)
+	check(axe.grip.position.x < raised.x-0.3 and axe.grip.position.y < raised.y-0.1,"axe chops diagonally after wind-up")
+	var wrist: Vector3 = axe.grip.transform * Vector3(0.045,-0.025,0.067)
+	check((axe.sleeve.position+axe.sleeve.basis.y*0.5).distance_to(wrist)<0.01,"sleeve stays connected to wrist")
+	axe.pose(0.30,false,false,0.0,0.0)
+	check(axe.grip.position.is_equal_approx(axe.REST),"axe returns to rest")
+	for child in avatar.torso.get_children():
+		if child is MeshInstance3D: check(child.layers==2,"local torso clipped from camera only")
+	check(ResourceLoader.exists("res://generated/rig_0.res"),"prebaked rig in test build")
+	check(ResourceLoader.exists("res://generated/audio_wind.res"),"prebaked audio in test build")
+	check(ResourceLoader.exists("res://generated/surface_191.res"),"prebaked terrain in test build")
+	# Real physics query: strike is delayed to the visible chop, not instant.
+	world.running = true
+	world.player.enabled = true
+	world.teleport(Vector3(0,0.08,11),0.0)
+	world.player.move_touch = Vector2.ZERO
+	world.player.sprint_touch = false
+	var target = world.enemies[0]
+	target.global_position = Vector3(0.16,0.08,8.7)
+	target.health = 3
+	target.hurt_cooldown = 0.0
+	world.last_hit = 0.0
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	world.attack()
+	check(target.health==3 and world.pending_strike>0.0,"hit waits for chop")
+	await get_tree().create_timer(0.26).timeout
+	check(target.health==2 and hud.hit_feedback>0.0,"strike lands and confirms hit")
 	world.discover_record("radio")
 	check("radio" in world.discovered and "Iara" in world.journal_text(),"optional story")
 	check(world.records.size()==4,"four discoverable records")
 	if not failed:
 		print("SUBSOLO MOBILE LAYOUT PASS")
 		print("SUBSOLO EVOLUTION PASS")
+		print("SUBSOLO POLISH PASS")
 	get_tree().quit(1 if failed else 0)

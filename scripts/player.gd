@@ -1,5 +1,6 @@
 extends CharacterBody3D
 const Humanoid = preload("res://scripts/humanoid.gd")
+const AxeView = preload("res://scripts/axe_view.gd")
 const MAX_STAMINA := 100.0
 const STAMINA_RECOVERY_DELAY := 3.0
 var stamina_delay := 0.0
@@ -46,89 +47,11 @@ func _ready() -> void:
 	avatar = Humanoid.new()
 	add_child(avatar)
 	avatar.make(false,0,true)
-	# Original low-poly first-person gloves and salvaged tool.
-	tool_model = Node3D.new()
-	tool_model.position = Vector3(0.36,-0.43,-0.72)
+	tool_model = AxeView.new()
 	camera.add_child(tool_model)
-	var handle := MeshInstance3D.new()
-	var rod := CylinderMesh.new()
-	rod.top_radius = 0.035
-	rod.bottom_radius = 0.035
-	rod.height = 0.69
-	rod.radial_segments = 8
-	handle.mesh = rod
-	var steel := StandardMaterial3D.new()
-	steel.albedo_color = Color("#80918e")
-	steel.roughness = 0.8
-	handle.material_override = steel
-	handle.rotation.z = -0.35
-	handle.position = Vector3(0,0.13,-0.11)
-	tool_model.add_child(handle)
-	var cap := MeshInstance3D.new()
-	var cap_mesh := BoxMesh.new()
-	cap_mesh.size = Vector3(0.22,0.075,0.085)
-	cap.mesh = cap_mesh
-	cap.material_override = steel
-	cap.position = Vector3(0.13,0.44,-0.11)
-	tool_model.add_child(cap)
-	var hand := MeshInstance3D.new()
-	var hand_mesh := BoxMesh.new()
-	hand_mesh.size = Vector3(0.13,0.16,0.17)
-	hand.mesh = hand_mesh
-	var glove := StandardMaterial3D.new()
-	glove.albedo_color = Color("#303a33")
-	hand.material_override = glove
-	hand.position = Vector3(-0.07,-0.12,-0.1)
-	tool_model.add_child(hand)
-	var sleeve := MeshInstance3D.new()
-	var sleeve_mesh := BoxMesh.new()
-	sleeve_mesh.size = Vector3(0.155,0.18,0.42)
-	sleeve.mesh = sleeve_mesh
-	sleeve.material_override = glove
-	sleeve.position = Vector3(-0.01,-0.18,0.18)
-	sleeve.rotation.x = -0.27
-	tool_model.add_child(sleeve)
-	var wrap := StandardMaterial3D.new()
-	wrap.albedo_color = Color("#61574a")
-	wrap.roughness = 1.0
-	for i in range(6):
-		var band := MeshInstance3D.new()
-		var tube := CylinderMesh.new()
-		tube.top_radius = 0.044
-		tube.bottom_radius = 0.044
-		tube.height = 0.036
-		tube.radial_segments = 8
-		band.mesh = tube
-		band.material_override = wrap
-		band.position.y = -0.13+i*0.043
-		band.position.z = -0.11
-		band.rotation.z = -0.35
-		band.position.x = -0.07+i*0.014
-		tool_model.add_child(band)
-	# Distinct fingers rather than a single rectangular fist.
-	for i in range(4):
-		var finger := MeshInstance3D.new()
-		var f := CapsuleMesh.new()
-		f.radius = 0.022
-		f.height = 0.09
-		f.radial_segments = 6
-		f.rings = 2
-		finger.mesh = f
-		finger.material_override = glove
-		finger.rotation.z = PI/2
-		finger.position = Vector3(-0.015,-0.16+i*0.039,-0.197)
-		tool_model.add_child(finger)
-	var tip := MeshInstance3D.new()
-	var tip_mesh := BoxMesh.new()
-	tip_mesh.size = Vector3(0.04,0.11,0.096)
-	tip.mesh = tip_mesh
-	tip.position = Vector3(0.23,0.42,-0.11)
-	tip.rotation.z = -0.35
-	tip.material_override = steel
-	tool_model.add_child(tip)
 
 func animate_attack() -> void:
-	swing = 1.0
+	tool_model.begin_strike()
 	avatar.strike()
 
 func animate_interact() -> void:
@@ -203,12 +126,9 @@ func _physics_process(delta: float) -> void:
 	walking = is_on_floor() and intent.length() > 0.1
 	bob += delta * (12.0 if sprint else 8.0)
 	camera.position.y = lerpf(camera.position.y, 1.62 + (sin(bob) * 0.035 if walking else 0.0), delta * 14.0)
-	swing = move_toward(swing,0.0,delta*2.8)
-	tool_model.rotation.x = -sin(swing*PI)*1.5
-	tool_model.rotation.y = -sin(swing*PI)*0.8
-	interact_pose = move_toward(interact_pose,0.0,delta*3.2)
-	tool_model.position.y = -0.43 + (sin(bob*0.5)*0.026 if walking else 0.0) - sin(interact_pose*PI)*0.12
-	tool_model.rotation.z = (sin(bob*0.5)*0.035 if walking else 0.0) - sin(swing*PI)*0.29
+	if enabled:
+		interact_pose = move_toward(interact_pose,0.0,delta*3.2)
+		tool_model.pose(delta,walking,sprint,bob,interact_pose)
 	# Actual body shares the world/collision and is visible when looking down.
 	if enabled:
 		avatar.animate(delta,Vector2(velocity.x,velocity.z).length(),sprint)

@@ -33,8 +33,9 @@ func _physics_process(delta: float) -> void:
 			wander_clock = 3.0
 			wander_angle += randf_range(-1.1, 1.1)
 		direction = Vector3(sin(wander_angle), 0, cos(wander_angle)) * 0.4
-	if direction.length() > 0.01:
-		rotation.y = lerp_angle(rotation.y,atan2(-direction.x,-direction.z),clampf(delta*8.0,0,1))
+	var facing := flat.normalized() if active else direction
+	if facing.length() > 0.01:
+		rotation.y = lerp_angle(rotation.y,atan2(-facing.x,-facing.z),clampf(delta*8.0,0,1))
 	var speed := 2.25 if game.is_night() else 1.5
 	if windup > 0.0: speed *= 0.25
 	velocity.x = direction.x * speed

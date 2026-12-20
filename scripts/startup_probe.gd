@@ -25,4 +25,4 @@ func note(message: String) -> void:
 	print("SUBSOLO DIAG: ",message)
 
 func summary() -> String:
-	return "SUBSOLO 0.2.0 Vulkan\n\nEXECUÇÃO ANTERIOR:\n" + (previous if not previous.is_empty() else "(primeira abertura)") + "\n\nEXECUÇÃO ATUAL:\n" + current
+	return "SUBSOLO 0.2.1 Vulkan\n\nEXECUÇÃO ANTERIOR:\n" + (previous if not previous.is_empty() else "(primeira abertura)") + "\n\nEXECUÇÃO ATUAL:\n" + current

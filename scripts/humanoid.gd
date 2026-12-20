@@ -29,6 +29,18 @@ var metal: Color
 func make(zombie: bool, variant: int = 0, first_person: bool = false) -> void:
 	infected = zombie
 	local_avatar = first_person
+	var template := "res://generated/rig_%d.res" % (variant%3+1 if zombie else 0)
+	if ResourceLoader.exists(template):
+		var packed: PackedScene = load(template)
+		var root := packed.instantiate()
+		for child in root.get_children():
+			clear_owners(child)
+			root.remove_child(child)
+			add_child(child)
+		root.free()
+		bind_joints()
+		animate(0.0,0.0,false)
+		return
 	gear = Color("#57634f") if not zombie else [Color("#754d39"),Color("#526561"),Color("#66624c")][variant%3]
 	cloth = Color("#7d8874") if not zombie else gear.lightened(0.15)
 	pants = Color("#374746") if not zombie else Color("#414844")
@@ -36,8 +48,10 @@ func make(zombie: bool, variant: int = 0, first_person: bool = false) -> void:
 	leather = Color("#282d2a")
 	metal = Color("#9aa18c")
 	hips = joint(self,Vector3(0,0.87,0))
+	hips.name = "Hips"
 	oval(hips,Vector3(0,0.025,0),Vector3(0.39,0.22,0.25),pants)
 	torso = joint(hips,Vector3(0,0.08,0))
+	torso.name = "Torso"
 	segment(torso,Vector3(0,0.25,0),0.20,0.265,0.50,Vector3(1.08,1,0.68),cloth)
 	segment(torso,Vector3(0,0.27,-0.015),0.188,0.245,0.36,Vector3(1.08,1,0.76),gear)
 	cuboid(torso,Vector3(0,0.045,0),Vector3(0.43,0.092,0.29),leather)
@@ -53,6 +67,7 @@ func make(zombie: bool, variant: int = 0, first_person: bool = false) -> void:
 	else:
 		cuboid(torso,Vector3(-0.075,0.28,-0.19),Vector3(0.12,0.10,0.025),Color("#9b765c"))
 	head = joint(torso,Vector3(0,0.52,0))
+	head.name = "Head"
 	segment(head,Vector3(0,0.026,0),0.07,0.075,0.095,Vector3.ONE,flesh)
 	oval(head,Vector3(0,0.16,-0.012),Vector3(0.28,0.32,0.26),flesh)
 	oval(head,Vector3(0,0.115,-0.044),Vector3(0.22,0.19,0.23),flesh.darkened(0.08))
@@ -72,29 +87,59 @@ func make(zombie: bool, variant: int = 0, first_person: bool = false) -> void:
 		set_render_layer(head, 2)
 	for side in [-1.0,1.0]:
 		var a := joint(torso,Vector3(side*0.26,0.41,0))
+		a.name = "ArmL" if side < 0 else "ArmR"
 		arm.append(a)
 		oval(a,Vector3(0,-0.035,0),Vector3(0.21,0.22,0.22),cloth)
 		segment(a,Vector3(0,-0.15,0),0.085,0.105,0.30,Vector3(1,1,1),cloth)
 		var elbow := joint(a,Vector3(0,-0.28,0))
+		elbow.name = "Elbow"
 		forearm.append(elbow)
 		segment(elbow,Vector3(0,-0.12,0),0.066,0.093,0.24,Vector3.ONE,cloth.darkened(0.07))
 		cuboid(elbow,Vector3(0,-0.205,0),Vector3(0.145,0.068,0.145),gear.darkened(0.1))
 		oval(elbow,Vector3(0,-0.285,-0.012),Vector3(0.135,0.17,0.125),flesh if zombie else leather)
 		var leg := joint(hips,Vector3(side*0.119,-0.035,0))
+		leg.name = "LegL" if side < 0 else "LegR"
 		thigh.append(leg)
 		segment(leg,Vector3(0,-0.20,0),0.102,0.13,0.40,Vector3.ONE,pants)
 		var knee := joint(leg,Vector3(0,-0.36,0))
+		knee.name = "Knee"
 		shin.append(knee)
 		segment(knee,Vector3(0,-0.18,0),0.085,0.10,0.37,Vector3.ONE,pants.darkened(0.12))
 		cuboid(knee,Vector3(0,-0.015,-0.094),Vector3(0.16,0.16,0.07),gear.darkened(0.09))
 		var ankle := joint(knee,Vector3(0,-0.34,0))
+		ankle.name = "Ankle"
 		feet.append(ankle)
 		oval(ankle,Vector3(0,-0.03,-0.07),Vector3(0.20,0.17,0.35),leather)
 		cuboid(ankle,Vector3(0,-0.10,-0.065),Vector3(0.21,0.045,0.35),Color("#202421"))
 		for f in [0.0,0.04]:
 			cuboid(ankle,Vector3(0,0.043,-0.09-f),Vector3(0.135,0.016,0.018),metal.darkened(0.2))
+	if local_avatar:
+		# FPS view keeps hips and legs; close torso/arms cannot clip through the lens.
+		for child in torso.get_children():
+			if child is MeshInstance3D:
+				child.layers = 2
+		set_render_layer(arm[0],2)
+		set_render_layer(arm[1],2)
 	batch_parts(self)
 	animate(0.0,0.0,false)
+
+func clear_owners(node: Node) -> void:
+	node.owner = null
+	for child in node.get_children(): clear_owners(child)
+
+func bind_joints() -> void:
+	hips = get_node("Hips")
+	torso = hips.get_node("Torso")
+	head = torso.get_node("Head")
+	for suffix in ["L","R"]:
+		var a: Node3D = torso.get_node("Arm"+suffix)
+		arm.append(a)
+		forearm.append(a.get_node("Elbow"))
+		var leg: Node3D = hips.get_node("Leg"+suffix)
+		thigh.append(leg)
+		var knee: Node3D = leg.get_node("Knee")
+		shin.append(knee)
+		feet.append(knee.get_node("Ankle"))
 
 # Reduce draw calls by baking all same-joint geometry into one colored mesh.
 # Joints remain individually animated; head stays on its separate FPS layer.
@@ -231,15 +276,15 @@ func animate(delta: float, speed: float, sprint: bool) -> void:
 		var side := -1.0 if i == 0 else 1.0
 		var step := sin(phase + i*PI)
 		thigh[i].rotation.x = step*weight
-		shin[i].rotation.x = maxf(0.0,-step)*weight*1.3
+		shin[i].rotation.x = -maxf(0.0,-step)*weight*1.3
 		feet[i].rotation.x = -shin[i].rotation.x*0.55
 		arm[i].rotation.z = side*(0.11 + (0.17 if infected else 0.0))
-		arm[i].rotation.x = (-1.08 + step*0.15 if infected else -step*weight*0.83)
-		forearm[i].rotation.x = -0.23 if infected else -0.29-absf(step)*weight*0.7
+		arm[i].rotation.x = (0.98 + step*0.17 + side*0.10 if infected else -step*weight*0.83)
+		forearm[i].rotation.x = 0.32 if infected else 0.22+absf(step)*weight*0.55
 		if attack_time > 0 and (i == 1 or infected):
-			arm[i].rotation.x = -0.45-attack*1.85
-			arm[i].rotation.z = side*(0.18+attack*0.37)
-			forearm[i].rotation.x = -0.18-attack*0.48
+			arm[i].rotation.x = (0.92+attack*0.48 if infected else 0.6+attack*1.28)
+			arm[i].rotation.z = side*(0.11+attack*0.12)
+			forearm[i].rotation.x = 0.12+attack*0.45
 		if interact_time > 0 and i == 0:
-			arm[i].rotation.x = -reach_pose*1.22
-			forearm[i].rotation.x = -0.45-reach_pose*0.38
+			arm[i].rotation.x = reach_pose*1.22
+			forearm[i].rotation.x = 0.30+reach_pose*0.35

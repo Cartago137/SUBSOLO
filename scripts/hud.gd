@@ -47,6 +47,7 @@ var button_fingers: Dictionary = {}
 var captured_fingers: Dictionary = {}
 var pause_button: Button
 var crosshair: Control
+var hit_feedback := 0.0
 var goal_panel: PanelContainer
 var safe_padding := Vector4.ZERO
 const JOY_SIZE := Vector2(158, 158)
@@ -209,6 +210,7 @@ func _ready() -> void:
 	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(crosshair)
 	place(crosshair,Control.PRESET_CENTER,Vector4(-4,-4,4,4))
+	crosshair.pivot_offset = Vector2(4,4)
 	hint = label(root,"",18,ACCENT)
 	place(hint,Control.PRESET_CENTER,Vector4(-350,28,350,63))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -339,7 +341,17 @@ func flash(words: String) -> void:
 	notice.text = words
 	notice_time = 4.0
 
+func confirm_hit() -> void:
+	hit_feedback = 0.22
+	crosshair.modulate = Color("#ffad69")
+	crosshair.scale = Vector2(1.85,1.85)
+
 func _process(delta: float) -> void:
+	if hit_feedback > 0:
+		hit_feedback = maxf(0.0,hit_feedback-delta)
+		if hit_feedback == 0:
+			crosshair.modulate = Color.WHITE
+			crosshair.scale = Vector2.ONE
 	if notice_time > 0:
 		notice_time -= delta
 		if notice_time <= 0:

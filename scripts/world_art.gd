@@ -19,6 +19,9 @@ func decorate() -> void:
 
 func tiled_surface(base: Color, accent: Color, frequency: float, scale: float, seed_value: int) -> StandardMaterial3D:
 	# Deterministic RGBA8 texture; no high-precision or imported texture dependency.
+	var path := "res://generated/surface_%d.res" % seed_value
+	if ResourceLoader.exists(path):
+		return load(path)
 	var noise := FastNoiseLite.new()
 	noise.seed = seed_value
 	noise.frequency = frequency
@@ -30,10 +33,11 @@ func tiled_surface(base: Color, accent: Color, frequency: float, scale: float, s
 			var grain := float((x*71+y*131+x*y*13)%17)/17.0
 			img.set_pixel(x,y,base.lerp(accent,clampf(n*0.85+grain*0.15,0,1)))
 	var m := StandardMaterial3D.new()
-	m.albedo_texture = ImageTexture.create_from_image(img)
 	m.roughness = 0.97
 	m.uv1_scale = Vector3(scale,scale,1)
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	img.generate_mipmaps()
+	m.albedo_texture = ImageTexture.create_from_image(img)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	return m
 
 func mesh_child(n: Node3D) -> MeshInstance3D:

@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 25
     env:
       GODOT_VERSION: '4.8'
-      APK_NAME: SUBSOLO-0.2.0.apk
+      APK_NAME: SUBSOLO-0.2.1.apk
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -78,13 +78,18 @@ jobs:
           set -euo pipefail
           godot --version
           godot --headless --editor --import --quit
-          godot --headless --path . -- --self-test | tee /tmp/subsolo-test.log
+          godot --headless --path . --script res://ci/bake_assets.gd | tee /tmp/subsolo-bake.log
+          grep -q "SUBSOLO ASSET BAKE PASS" /tmp/subsolo-bake.log
+          godot --headless --editor --import --quit
+          test -s generated/rig_0.res
+          godot --headless --path . -- --self-test --staged-test | tee /tmp/subsolo-test.log
           grep -q 'SUBSOLO SELF TEST PASS' /tmp/subsolo-test.log
           godot --headless --path . -- --probe-smoke | tee /tmp/subsolo-probe.log
           grep -q 'SUBSOLO DIAGNOSTIC SMOKE PASS' /tmp/subsolo-probe.log
           timeout 30s godot --headless --path . res://tests/mobile_layout.tscn | tee /tmp/subsolo-layout.log
           grep -q 'SUBSOLO MOBILE LAYOUT PASS' /tmp/subsolo-layout.log
           grep -q 'SUBSOLO EVOLUTION PASS' /tmp/subsolo-layout.log
+          grep -q 'SUBSOLO POLISH PASS' /tmp/subsolo-layout.log
       - name: Build Android APK
         shell: bash
         run: |
@@ -92,6 +97,8 @@ jobs:
           mkdir -p build
           godot --headless --path . --export-debug Android "build/$APK_NAME"
           test -s "build/$APK_NAME"
+          unzip -l "build/$APK_NAME" | grep "assets/generated/rig_0.res"
+          unzip -l "build/$APK_NAME" | grep "assets/generated/audio_wind.res"
           # Godot 4.8's non-Gradle exporter writes Vulkan feature booleans
           # and integers as string-typed AXML attributes. Normalize only these.
           BT="$ANDROID_HOME/build-tools/36.1.0"
@@ -106,8 +113,8 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: SUBSOLO-0.2.0-Android
-          path: build/SUBSOLO-0.2.0.apk
+          name: SUBSOLO-0.2.1-Android
+          path: build/SUBSOLO-0.2.1.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -122,7 +129,7 @@ jobs:
       - name: Upload graphical preview if available
         uses: actions/upload-artifact@v4
         with:
-          name: SUBSOLO-0.2.0-preview
+          name: SUBSOLO-0.2.1-preview
           path: build/preview-*.png
           if-no-files-found: ignore
           retention-days: 7

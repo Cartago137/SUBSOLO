@@ -32,7 +32,7 @@ func _ready() -> void:
 	col.add_theme_constant_override("separation",10)
 	margins.add_child(col)
 	var heading := Label.new()
-	heading.text = "SUBSOLO  /  DIAGNÓSTICO 0.2.0"
+	heading.text = "SUBSOLO  /  DIAGNÓSTICO 0.2.1"
 	heading.add_theme_font_size_override("font_size", 30)
 	heading.add_theme_color_override("font_color",Color("#e5b875"))
 	col.add_child(heading)
@@ -127,7 +127,7 @@ func build_home() -> void:
 	var diag := home_button(content,"Diagnóstico técnico",func(): home.hide(); diagnostic_shell.show(),false)
 	play_buttons.append(diag)
 	home_status = Label.new()
-	home_status.text = "0.2.0  ·  ALFA"
+	home_status.text = "0.2.1  ·  ALFA"
 	home_status.add_theme_color_override("font_color",Color("#abbcb2"))
 	home_status.add_theme_font_size_override("font_size",14)
 	content.add_child(home_status)

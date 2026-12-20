@@ -12,6 +12,9 @@ var audio_on := true
 const RATE := 22050
 
 func sound(kind: String, seconds: float, looped: bool = false) -> AudioStreamWAV:
+	var path := "res://generated/audio_%s.res" % kind
+	if ResourceLoader.exists(path):
+		return load(path)
 	var count := int(RATE*seconds)
 	var data := PackedByteArray()
 	data.resize(count*2)
@@ -56,8 +59,9 @@ func _ready() -> void:
 	foot = make_player(sound("step",0.18),-17)
 	fx = make_player(sound("swing",0.28),-16)
 	hurt = make_player(sound("hit",0.22),-13)
-	wind.play()
-	hum.play()
+	if DisplayServer.get_name() != "headless":
+		wind.play()
+		hum.play()
 	var cfg := ConfigFile.new()
 	if cfg.load("user://subsolo_audio.cfg") == OK:
 		audio_on = bool(cfg.get_value("audio","enabled",true))
@@ -69,11 +73,11 @@ func toggle() -> void:
 	cfg.save("user://subsolo_audio.cfg")
 
 func swing() -> void:
-	if audio_on:
+	if audio_on and DisplayServer.get_name() != "headless":
 		fx.play()
 
 func impact() -> void:
-	if audio_on:
+	if audio_on and DisplayServer.get_name() != "headless":
 		hurt.play()
 
 func _process(delta: float) -> void:
@@ -81,7 +85,7 @@ func _process(delta: float) -> void:
 	var inside: bool = world.in_bunker()
 	wind.volume_db = lerpf(wind.volume_db,-26.0 if audio_on and not inside else -70.0,clampf(delta*3,0,1))
 	hum.volume_db = lerpf(hum.volume_db,-28.0 if audio_on and inside else -70.0,clampf(delta*3,0,1))
-	if audio_on and world.running and world.player.walking:
+	if audio_on and world.running and world.player.walking and DisplayServer.get_name() != "headless":
 		step_clock -= delta
 		if step_clock <= 0:
 			step_clock = 0.27 if world.player.is_sprinting else 0.43
@@ -89,3 +93,7 @@ func _process(delta: float) -> void:
 			foot.play()
 	else:
 		step_clock = 0.0
+
+func _exit_tree() -> void:
+	for p in [wind,hum,foot,fx,hurt]:
+		if is_instance_valid(p): p.stop()

@@ -33,11 +33,21 @@ var energy := 24.0
 var hour := 10.0
 var day := 1
 var running := true
+var loading := true
+var load_overlay: CanvasLayer
+var load_label: Label
+var load_bar: ProgressBar
+var load_started := 0
+var stage_started := 0
+var box_meshes := {}
+var cylinder_meshes := {}
+var woodland := {}
 var installed := {"battery": false, "filter": false, "garden": false, "expansion": false}
 var build_panels := {}
 var bunker: Node3D
 var expansion_wall: Node3D
 var last_hit := 0.0
+var pending_strike := 0.0
 var garden_timer := 0.0
 var water_timer := 0.0
 var defeated := 0
@@ -47,27 +57,41 @@ var visuals_root: Node3D
 var ambient_lights: Array[OmniLight3D] = []
 
 func _ready() -> void:
+	var staged := OS.has_feature("android") or OS.has_feature("ios") or "--staged-test" in OS.get_cmdline_user_args()
+	load_started = Time.get_ticks_msec()
+	stage_started = load_started
+	loading = true
+	running = false
+	if staged:
+		make_load_overlay()
+		await get_tree().process_frame
+		await get_tree().process_frame
 	StartupProbe.note("21 • World._ready iniciado")
 	rng.seed = 18952
-	StartupProbe.note("22 • Criando ambiente e iluminação")
 	make_environment()
 	load_video_quality()
-	StartupProbe.note("23 • Ambiente criado; montando superfície")
+	stage("Preparando superfície",0.12)
+	if staged: await get_tree().process_frame
 	visuals_root = Node3D.new()
 	visuals_root.name = "Surface"
 	add_child(visuals_root)
 	make_surface()
-	StartupProbe.note("24 • Superfície criada; montando bunker")
+	stage("Montando Abrigo 07",0.36)
+	if staged: await get_tree().process_frame
 	make_bunker()
 	art = Art.new()
 	art.game = self
 	add_child(art)
+	stage("Preparando cenário e registros",0.52)
+	if staged: await get_tree().process_frame
 	art.decorate()
 	make_records()
-	StartupProbe.note("25 • Bunker criado; montando jogador")
+	stage("Preparando personagem e equipamentos",0.70)
+	if staged: await get_tree().process_frame
 	player = Player.new()
 	player.name = "Player"
 	add_child(player)
+	player.enabled = false
 	player.position = surface_spawn
 	player.interacted.connect(interact)
 	player.attacked.connect(attack)
@@ -75,20 +99,65 @@ func _ready() -> void:
 	soundscape = Soundscape.new()
 	soundscape.world = self
 	add_child(soundscape)
-	StartupProbe.note("26 • Jogador criado; montando HUD")
+	stage("Preparando infectados e interface",0.86)
+	if staged: await get_tree().process_frame
 	hud = HUD.new()
 	hud.world = self
 	add_child(hud)
-	StartupProbe.note("27 • HUD criado; montando infectados")
 	for p in [Vector3(-24,0.1,-24), Vector3(32,0.1,-12), Vector3(41,0.1,39), Vector3(-39,0.1,25), Vector3(3,0.1,-62)]:
 		spawn_zombie(p)
-	StartupProbe.note("28 • Cena completa montada; aguardando primeiros quadros")
+	stage("Finalizando",1.0)
+	if staged: await get_tree().process_frame
+	loading = false
+	running = true
+	player.enabled = true
+	if is_instance_valid(load_overlay): load_overlay.queue_free()
+	StartupProbe.note("28 • Cena completa em %d ms; recursos pré-calculados: %s" % [Time.get_ticks_msec()-load_started,str(ResourceLoader.exists("res://generated/rig_0.res"))])
 	confirm_game_running()
 	if not OS.has_feature("android") and not OS.has_feature("ios") and DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 	hud.flash("VALE DA CINZA  ·  Procure suprimentos. O Abrigo 07 é seu ponto seguro.")
 	if "--self-test" in OS.get_cmdline_user_args() and not get_tree().has_meta("pending_save"):
 		call_deferred("self_test")
+
+func make_load_overlay() -> void:
+	load_overlay = CanvasLayer.new()
+	load_overlay.layer = 100
+	add_child(load_overlay)
+	var background := ColorRect.new()
+	background.color = Color("#162826")
+	load_overlay.add_child(background)
+	background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := VBoxContainer.new()
+	background.add_child(center)
+	center.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	center.offset_left = -245
+	center.offset_right = 245
+	center.offset_top = -75
+	center.add_theme_constant_override("separation",16)
+	var title := Label.new()
+	title.text = "SUBSOLO"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size",37)
+	title.add_theme_color_override("font_color",Color("#f2d08b"))
+	center.add_child(title)
+	load_label = Label.new()
+	load_label.text = "Iniciando Vale da Cinza"
+	load_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	center.add_child(load_label)
+	load_bar = ProgressBar.new()
+	load_bar.max_value = 1
+	load_bar.show_percentage = false
+	load_bar.custom_minimum_size.y = 12
+	center.add_child(load_bar)
+
+func stage(message: String, progress: float) -> void:
+	var current := Time.get_ticks_msec()
+	StartupProbe.note("Carga %d%%: %s (%d ms na etapa anterior)" % [int(progress*100.0),message,current-stage_started])
+	stage_started = current
+	if is_instance_valid(load_label):
+		load_label.text = message
+		load_bar.value = progress
 
 func load_video_quality() -> void:
 	var cfg := ConfigFile.new()
@@ -148,19 +217,24 @@ func box(parent: Node3D, pos: Vector3, size: Vector3, color: Color, solid := fal
 		node = Node3D.new()
 	node.position = pos
 	parent.add_child(node)
-	var m := BoxMesh.new()
-	m.size = size
-	mesh_node(node,m,Vector3.ZERO,color,glow)
+	if not box_meshes.has(size):
+		var m := BoxMesh.new()
+		m.size = size
+		box_meshes[size] = m
+	mesh_node(node,box_meshes[size],Vector3.ZERO,color,glow)
 	return node
 
 func cylinder(parent: Node3D, pos: Vector3, radius: float, height: float, color: Color, sides := 10, top_ratio := 1.0) -> MeshInstance3D:
-	var m := CylinderMesh.new()
-	m.top_radius = radius * top_ratio
-	m.bottom_radius = radius
-	m.height = height
-	m.radial_segments = sides
-	m.rings = 1
-	return mesh_node(parent,m,pos,color)
+	var key := [radius,height,sides,top_ratio]
+	if not cylinder_meshes.has(key):
+		var m := CylinderMesh.new()
+		m.top_radius = radius * top_ratio
+		m.bottom_radius = radius
+		m.height = height
+		m.radial_segments = sides
+		m.rings = 1
+		cylinder_meshes[key] = m
+	return mesh_node(parent,cylinder_meshes[key],pos,color)
 
 func sign_text(parent: Node3D, pos: Vector3, value: String, size := 34) -> Label3D:
 	var l := Label3D.new()
@@ -256,6 +330,7 @@ func make_surface() -> void:
 		var p := Vector3(rng.randf_range(-112,112),0,rng.randf_range(-112,112))
 		if p.length() < 42 or absf(p.x-12) < 8 or absf(p.z+8) < 6: continue
 		tree(p)
+	batch_woodland()
 	for i in range(40):
 		var p := Vector3(rng.randf_range(-98,98),0,rng.randf_range(-98,98))
 		if p.length() < 25 or absf(p.x-12) < 6 or absf(p.z+8) < 4: continue
@@ -273,14 +348,45 @@ func make_surface() -> void:
 
 func tree(p: Vector3) -> void:
 	var h := rng.randf_range(2.6,4.7)
-	cylinder(visuals_root,p+Vector3(0,h*0.45,0),0.19,h*0.9,Color("#655441"),7)
+	var chunk := Vector2i(floori(p.x/60.0),floori(p.z/60.0))
+	if not woodland.has(chunk): woodland[chunk] = [[],[],[],[]]
+	var groups: Array = woodland[chunk]
+	groups[0].append(Transform3D(Basis.IDENTITY.scaled(Vector3(1,h*0.9,1)),p+Vector3(0,h*0.45,0)))
 	for j in range(2):
+		var radius := 1.25-j*0.22
+		groups[1+j].append(Transform3D(Basis.IDENTITY,p+Vector3(0,h+j*1.15,0)))
+		groups[3].append(Color("#4e694c").lerp(Color("#7c8960"),rng.randf()))
+
+func batch_woodland() -> void:
+	var meshes: Array[CylinderMesh] = []
+	for i in range(3):
 		var mesh := CylinderMesh.new()
-		mesh.bottom_radius = 1.25 - j*0.22
-		mesh.top_radius = 0.07
-		mesh.height = 2.4
 		mesh.radial_segments = 7
-		mesh_node(visuals_root,mesh,p+Vector3(0,h+j*1.15,0),Color("#4e694c").lerp(Color("#7c8960"),rng.randf()))
+		mesh.rings = 1
+		mesh.bottom_radius = 0.19 if i==0 else 1.25-(i-1)*0.22
+		mesh.top_radius = 0.19 if i==0 else 0.07
+		mesh.height = 1.0 if i==0 else 2.4
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color("#655441") if i==0 else Color.WHITE
+		m.vertex_color_use_as_albedo = i>0
+		m.vertex_color_is_srgb = true
+		m.roughness = 1
+		mesh.material = m
+		meshes.append(mesh)
+	for groups in woodland.values():
+		for i in range(3):
+			var multi := MultiMesh.new()
+			multi.transform_format = MultiMesh.TRANSFORM_3D
+			multi.use_colors = i>0
+			multi.mesh = meshes[i]
+			multi.instance_count = groups[i].size()
+			for j in range(multi.instance_count):
+				multi.set_instance_transform(j,groups[i][j])
+				if i>0: multi.set_instance_color(j,groups[3][j*2+i-1])
+			var instance := MultiMeshInstance3D.new()
+			instance.multimesh = multi
+			visuals_root.add_child(instance)
+	woodland.clear()
 
 func house(p: Vector3, sz: Vector3, shade: Color, title: String) -> void:
 	var n := Node3D.new()
@@ -546,6 +652,8 @@ func build_upgrade(key: String, free := false) -> bool:
 	return true
 
 func teleport(pos: Vector3, angle: float) -> void:
+	pending_strike = 0.0
+	player.tool_model.elapsed = player.tool_model.DURATION
 	player.global_position = pos
 	player.rotation.y = angle
 	player.velocity = Vector3.ZERO
@@ -583,18 +691,38 @@ func spawn_zombie(p: Vector3) -> void:
 
 func attack() -> void:
 	if not running or last_hit > 0: return
-	last_hit = 0.48
+	last_hit = player.tool_model.DURATION
+	pending_strike = player.tool_model.STRIKE_AT
 	player.animate_attack()
+
+func resolve_strike() -> void:
 	soundscape.swing()
 	var origin: Vector3 = player.camera.global_position
 	var direction: Vector3 = -player.camera.global_basis.z
+	var space := get_world_3d().direct_space_state
 	var q := PhysicsRayQueryParameters3D.create(origin,origin+direction*2.8,1 | 4,[player.get_rid()])
-	var result := get_world_3d().direct_space_state.intersect_ray(q)
+	var result := space.intersect_ray(q)
+	var target: Node3D = null
 	if not result.is_empty() and result.collider.has_method("hit"):
-		if result.collider.hit():
-			soundscape.impact()
-			hud.flash("Infectado atingido.")
-	else: hud.flash("Ataque corpo a corpo.")
+		target = result.collider
+	# Forgive a slightly off-center mobile swipe, without hitting through walls.
+	if not is_instance_valid(target):
+		var closest := 2.8
+		for enemy in enemies:
+			if not is_instance_valid(enemy) or enemy.dead: continue
+			var aim: Vector3 = enemy.global_position + Vector3(0,1.2,0)
+			var offset := aim-origin
+			var forward := offset.dot(direction)
+			if forward <= 0.0 or offset.length() > closest or (offset-direction*forward).length() > 0.48: continue
+			var line := PhysicsRayQueryParameters3D.create(origin,aim,1 | 4,[player.get_rid()])
+			var obstruction := space.intersect_ray(line)
+			if not obstruction.is_empty() and obstruction.collider == enemy:
+				target = enemy
+				closest = offset.length()
+	if is_instance_valid(target) and target.hit():
+		soundscape.impact()
+		hud.flash("Infectado atingido.")
+		hud.confirm_hit()
 
 func zombie_defeated(_pos: Vector3) -> void:
 	defeated += 1
@@ -620,6 +748,7 @@ func get_objective() -> String:
 	return "Abrigo ampliado! Explore e mantenha os sistemas ativos."
 
 func toggle_pause() -> void:
+	if loading: return
 	running = not running
 	player.enabled = running
 	player.move_touch = Vector2.ZERO
@@ -637,6 +766,9 @@ func _physics_process(delta: float) -> void:
 	food = maxf(0,food-delta*0.017)
 	water = maxf(0,water-delta*0.025)
 	last_hit = maxf(0,last_hit-delta)
+	if pending_strike > 0:
+		pending_strike = maxf(0,pending_strike-delta)
+		if pending_strike <= 0: resolve_strike()
 	if food <= 0 or water <= 0:
 		health = maxf(0,health-delta*1.5)
 		if health <= 0: damage_player(0)
@@ -690,6 +822,7 @@ func load_game() -> void:
 	get_tree().reload_current_scene()
 
 func _process(_delta: float) -> void:
+	if loading: return
 	if get_tree().has_meta("pending_save"):
 		var data = get_tree().get_meta("pending_save")
 		get_tree().remove_meta("pending_save")
