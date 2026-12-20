@@ -23,3 +23,6 @@ Usuário informou que o projeto também fecha quando executado pelo editor Godot
 
 ## 2026-12-20 13:14:26 -0300 — APK de diagnóstico entregue
 Branch diagnostic/startup, commit 841116f043988bd291dcdccbe5c8e1e227c30775, run 50648809263, artifact 17375077722, APK 0.1.1-diagnostic code 2 (pacote com.cartago137.subsolo.diagnostic), 27551456 bytes, SHA-256 9083fcef2b2c0480622e2f936fec454a074483f9b985a0fdd29fc9d44a730491. Testes headless do protótipo e do diagnóstico passaram; assinatura verificada no CI. Aguardar usuário testar em aparelho físico. Não é correção confirmada e não substitui 0.1.0 principal.
+
+## 2026-12-20 13:17:48 -0300 — Evidência do diagnóstico 0.1.1
+Usuário enviou relatório: tela inicial 2D ativa (03); solicitou jogo completo (20), World._ready (21), ambiente (22/23), superfície (24), bunker (25), jogador (26), HUD (27), infectados (28) concluídos; app fecha antes do marcador 29 (cena ativa por 2s). Reabertura do diagnóstico bem-sucedida. Ainda não há marcadores 10/11/12 de testes 3D simples/sombras. Isso localiza o intervalo entre montagem completa e os primeiros quadros, mas não distingue renderização, física/processamento ou driver. Solicitei executar os dois testes isolados antes de definir correção.
