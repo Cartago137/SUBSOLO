@@ -1,4 +1,4 @@
-name: Android startup diagnostic APK
+name: Android mobile playtest APK
 on:
   push:
     branches: [diagnostic/vulkan]
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 25
     env:
       GODOT_VERSION: '4.8'
-      APK_NAME: SUBSOLO-0.1.2-vulkan.apk
+      APK_NAME: SUBSOLO-0.1.3.apk
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -82,6 +82,8 @@ jobs:
           grep -q 'SUBSOLO SELF TEST PASS' /tmp/subsolo-test.log
           godot --headless --path . -- --probe-smoke | tee /tmp/subsolo-probe.log
           grep -q 'SUBSOLO DIAGNOSTIC SMOKE PASS' /tmp/subsolo-probe.log
+          timeout 30s godot --headless --path . res://tests/mobile_layout.tscn | tee /tmp/subsolo-layout.log
+          grep -q 'SUBSOLO MOBILE LAYOUT PASS' /tmp/subsolo-layout.log
       - name: Build Android APK
         shell: bash
         run: |
@@ -103,7 +105,7 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: SUBSOLO-0.1.2-Vulkan-Android
-          path: build/SUBSOLO-0.1.2-vulkan.apk
+          name: SUBSOLO-0.1.3-Android
+          path: build/SUBSOLO-0.1.3.apk
           if-no-files-found: error
           retention-days: 30

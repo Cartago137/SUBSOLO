@@ -29,6 +29,7 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.position = Vector3(0, 1.58, 0)
 	camera.fov = 79.0
+	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	camera.near = 0.05
 	camera.far = 210.0
 	add_child(camera)
