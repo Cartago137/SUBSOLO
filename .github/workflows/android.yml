@@ -89,7 +89,14 @@ jobs:
           mkdir -p build
           godot --headless --path . --export-debug Android "build/$APK_NAME"
           test -s "build/$APK_NAME"
-          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose "build/$APK_NAME"
+          # Godot 4.8's non-Gradle exporter writes Vulkan feature booleans
+          # and integers as string-typed AXML attributes. Normalize only these.
+          BT="$ANDROID_HOME/build-tools/36.1.0"
+          python3 ci/fix_vulkan_manifest.py "build/$APK_NAME" /tmp/subsolo-unsigned.apk
+          "$BT/zipalign" -P 16 -f 4 /tmp/subsolo-unsigned.apk /tmp/subsolo-aligned.apk
+          "$BT/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "build/$APK_NAME" /tmp/subsolo-aligned.apk
+          "$BT/zipalign" -c -P 16 4 "build/$APK_NAME"
+          "$BT/apksigner" verify --verbose "build/$APK_NAME"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "build/$APK_NAME" | sed -n '1,20p'
           unzip -l "build/$APK_NAME" | grep 'lib/arm64-v8a/'
           sha256sum "build/$APK_NAME"

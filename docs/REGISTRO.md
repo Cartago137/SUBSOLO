@@ -29,3 +29,6 @@ Usuário enviou relatório: tela inicial 2D ativa (03); solicitou jogo completo 
 
 ## 2026-12-20 — Comparação de renderizadores
 Usuário informou que tocar em qualquer um dos três botões 3D (3D simples, sombras/névoa e jogo completo) fecha a aplicação, embora a interface 2D funcione. Hipótese prioritária: inicialização/renderização 3D Compatibility/OpenGL ES no aparelho. Não é confirmação de causa nativa sem logcat. Experimento A/B: branch diagnostic/vulkan, versão 0.1.2-vulkan, pacote independente, engine 4.8 mantida, mesmos testes e cenário, renderizador Mobile/Vulkan explícito, fallback OpenGL desativado, relatório identifica renderer/driver/GPU. Headless self-test e smoke-test passaram, não validam GPU. Aguardar teste físico.
+
+## 2026-12-20 — Correção do empacotamento Vulkan
+Run 50649351429: exportação e assinatura ocorreram, mas validação AAPT falhou antes da publicação do artifact. O código oficial do exportador Godot 4.8 confirma que os atributos required e version das features Vulkan são escritos como strings (AXML), em vez de booleano/integer. A variante mantém as exigências originais, normaliza somente os dois atributos nas duas features Vulkan, mapeia o recurso Android version, realinha e assina novamente; validação APK obrigatória. Isso corrige o empacotamento experimental, não confirma a causa do fechamento durante renderização.
