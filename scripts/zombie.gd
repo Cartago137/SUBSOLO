@@ -45,7 +45,11 @@ func _physics_process(delta: float) -> void:
 	if windup > 0.0:
 		windup -= delta
 		if windup <= 0.0 and active and flat.length() < 1.75:
-			game.damage_player(9)
+			var eye := global_position+Vector3(0,1.18,0)
+			var chest := player.global_position+Vector3(0,1.16,0)
+			var q := PhysicsRayQueryParameters3D.create(eye,chest,1,[get_rid()])
+			if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+				game.damage_player(9)
 	elif active and flat.length() < 1.45 and attack_clock <= 0:
 		attack_clock = 1.4
 		windup = 0.24
@@ -54,11 +58,11 @@ func _physics_process(delta: float) -> void:
 	if global_position.y < -4:
 		queue_free()
 
-func hit() -> bool:
+func hit(power: int = 1) -> bool:
 	if dead or hurt_cooldown > 0:
 		return false
 	hurt_cooldown = 0.25
-	health -= 1
+	health -= maxi(1,power)
 	avatar.stagger()
 	if health <= 0:
 		game.zombie_defeated(global_position)

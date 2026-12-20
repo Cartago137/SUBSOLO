@@ -1,4 +1,5 @@
 extends Node3D
+const Terrain = preload("res://scripts/terrain.gd")
 const Player = preload("res://scripts/player.gd")
 const Zombie = preload("res://scripts/zombie.gd")
 const HUD = preload("res://scripts/hud.gd")
@@ -26,6 +27,27 @@ var pickups: Dictionary = {}
 var collected: Array[String] = []
 var enemies: Array[CharacterBody3D] = []
 var inventory := {"wood": 0, "metal": 0, "food": 1, "water": 1}
+var axe_level := 1
+var last_sleep_wake_day := 0
+var deaths := 0
+var life_state := "awake"
+var life_elapsed := 0.0
+var sleep_hours := 0.0
+var sleep_wake_day := 0
+var sleep_food_cost := 0.0
+var sleep_water_cost := 0.0
+var terrain_body: StaticBody3D
+var house_doors := {}
+const HOUR_RATE := 0.045
+const SLEEP_DURATION := 3.4
+const DEATH_DURATION := 2.2
+const ITEMS := {
+	"axe":{"name":"Machado","desc":"Ferramenta de combate. Melhore na bancada do abrigo."},
+	"wood":{"name":"Madeira","desc":"Tábuas e troncos. Usados na construção e no cabo do machado."},
+	"metal":{"name":"Sucata","desc":"Metal recuperado. Necessário para equipamentos e lâminas."},
+	"food":{"name":"Ração","desc":"Alimento enlatado. Recupera 36 de fome."},
+	"water":{"name":"Água","desc":"Garrafa de água potável. Recupera 42 de sede."}
+}
 var health := 100.0
 var food := 100.0
 var water := 100.0
@@ -111,6 +133,7 @@ func _ready() -> void:
 	loading = false
 	running = true
 	player.enabled = true
+	update_light()
 	if is_instance_valid(load_overlay): load_overlay.queue_free()
 	StartupProbe.note("28 • Cena completa em %d ms; recursos pré-calculados: %s" % [Time.get_ticks_msec()-load_started,str(ResourceLoader.exists("res://generated/rig_0.res"))])
 	confirm_game_running()
@@ -285,7 +308,15 @@ func make_environment() -> void:
 
 func make_surface() -> void:
 	var root := visuals_root
-	box(root,Vector3(0,-0.4,0),Vector3(240,0.8,240),Color("#697855"),true)
+	var ground_material := StandardMaterial3D.new()
+	ground_material.vertex_color_use_as_albedo = true
+	ground_material.vertex_color_is_srgb = true
+	ground_material.roughness = 1
+	if ResourceLoader.exists("res://generated/surface_191.res"):
+		var tex_mat: StandardMaterial3D = load("res://generated/surface_191.res")
+		ground_material.albedo_texture = tex_mat.albedo_texture
+		ground_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	terrain_body = Terrain.build(root,ground_material)
 	# Aged two-lane road and natural meadow dressing from WorldArt.
 	box(root,Vector3(12,0.025,0),Vector3(8,0.038,238),Color("#666d68"))
 	box(root,Vector3(0,0.028,-8),Vector3(80,0.04,7),Color("#6b726d"))
@@ -329,7 +360,7 @@ func make_surface() -> void:
 	for i in range(115):
 		var p := Vector3(rng.randf_range(-112,112),0,rng.randf_range(-112,112))
 		if p.length() < 42 or absf(p.x-12) < 8 or absf(p.z+8) < 6: continue
-		tree(p)
+		tree(p+Vector3(0,ground_height(p.x,p.z),0))
 	batch_woodland()
 	for i in range(40):
 		var p := Vector3(rng.randf_range(-98,98),0,rng.randf_range(-98,98))
@@ -339,12 +370,15 @@ func make_surface() -> void:
 		rock.height = rock.radius * 1.15
 		rock.radial_segments = 6
 		rock.rings = 3
-		mesh_node(root,rock,p+Vector3(0,0.3,0),Color("#777a67"))
+		mesh_node(root,rock,p+Vector3(0,ground_height(p.x,p.z)+0.3,0),Color("#777a67"))
 	# Soft edges prevent falling off the prototype map.
-	for p in [Vector3(-120,2,0),Vector3(120,2,0)]:
-		box(root,p,Vector3(1,4,240),Color("#72805d"),true)
-	for p in [Vector3(0,2,-120),Vector3(0,2,120)]:
-		box(root,p,Vector3(240,4,1),Color("#72805d"),true)
+	for p in [Vector3(-120,8,0),Vector3(120,8,0)]:
+		box(root,p,Vector3(1,16,240),Color("#72805d"),true)
+	for p in [Vector3(0,8,-120),Vector3(0,8,120)]:
+		box(root,p,Vector3(240,16,1),Color("#72805d"),true)
+
+func ground_height(x: float,z: float) -> float:
+	return Terrain.height_at(x,z)
 
 func tree(p: Vector3) -> void:
 	var h := rng.randf_range(2.6,4.7)
@@ -390,21 +424,78 @@ func batch_woodland() -> void:
 
 func house(p: Vector3, sz: Vector3, shade: Color, title: String) -> void:
 	var n := Node3D.new()
+	n.name = "Building_"+title
 	n.position = p
 	visuals_root.add_child(n)
-	# Building shell with front entrance.
-	box(n,Vector3(0,0.12,0),Vector3(sz.x,0.24,sz.z),Color("#99917e"),true)
-	box(n,Vector3(0,sz.y/2,-sz.z/2),Vector3(sz.x,sz.y,0.24),shade,true)
-	for x in [-sz.x/2,sz.x/2]:
+	house_doors[title] = {"center":p,"size":sz}
+	var half := sz.x*0.5
+	var front := sz.z*0.5
+	box(n,Vector3(0,0.016,0),Vector3(sz.x,0.032,sz.z),Color("#998c73"),true)
+	box(n,Vector3(0,sz.y/2,-front),Vector3(sz.x,sz.y,0.24),shade,true)
+	for x in [-half,half]:
 		box(n,Vector3(x,sz.y/2,0),Vector3(0.24,sz.y,sz.z),shade,true)
-	for side in [-1,1]:
-		box(n,Vector3(side*(sz.x/4+0.7),sz.y/2,sz.z/2),Vector3(sz.x/2-1.4,sz.y,0.24),shade,true)
-		box(n,Vector3(side*(sz.x/4+0.7),1.85,sz.z/2+0.14),Vector3(1.5,1.05,0.12),Color("#545e5c"))
-	box(n,Vector3(0,sz.y-0.5,sz.z/2),Vector3(2.8,1,0.24),shade,true)
+	# 2.8m clear doorway plus real open window apertures and lintels.
+	for side in [-1.0,1.0]:
+		var width := half-1.4
+		var cx: float = side*(1.4+width/2.0)
+		box(n,Vector3(cx,0.62,front),Vector3(width,1.24,0.24),shade,true)
+		box(n,Vector3(cx,(sz.y+2.45)*0.5,front),Vector3(width,sz.y-2.45,0.24),shade,true)
+		for ex in [-1.0,1.0]:
+			box(n,Vector3(cx+ex*(width/2.0-0.18),1.845,front),Vector3(0.36,1.21,0.24),shade,true)
+		box(n,Vector3(cx,1.28,front+0.14),Vector3(width,0.08,0.19),Color("#514a40"))
+	box(n,Vector3(0,(sz.y+2.55)*0.5,front),Vector3(2.8,sz.y-2.55,0.24),shade,true)
 	box(n,Vector3(0,sz.y+0.12,0),Vector3(sz.x+0.6,0.26,sz.z+0.6),Color("#61665f"),true)
-	box(n,Vector3(0,sz.y-0.75,sz.z/2+0.16),Vector3(3.3,0.5,0.12),Color("#3c4840"))
-	sign_text(n,Vector3(0,sz.y-0.75,sz.z/2+0.25),title,38)
-	box(n,Vector3(-sz.x/2+0.8,0.65,-1),Vector3(1.1,1.3,3),Color("#6f6553"),true)
+	box(n,Vector3(0,sz.y-0.43,front+0.16),Vector3(3.3,0.5,0.12),Color("#3c4840"))
+	sign_text(n,Vector3(0,sz.y-0.43,front+0.25),title,38)
+	for x in [-1.47,1.47]:
+		box(n,Vector3(x,1.27,front-0.04),Vector3(0.15,2.54,0.30),Color("#665846"))
+	# Functional rooms: central aisle stays empty; furniture has physical collision.
+	var timber := Color("#755b40")
+	var frame := Color("#495c5a")
+	match title:
+		"OFICINA":
+			furniture(n,Vector3(-half+0.7,0.5,-0.4),Vector3(1.1,1.0,3.1),timber)
+			furniture(n,Vector3(half-0.85,0.54,-front+0.9),Vector3(1.3,1.08,1.2),frame)
+			for i in range(3):
+				box(n,Vector3(-half+0.7,1.05,-1.3+i*0.65),Vector3(0.38,0.09,0.33),Color("#88928a"))
+			resource("interior_workshop","metal",p+Vector3(half-1.15,0,0.0),4)
+		"DEPÓSITO":
+			for side in [-1,1]:
+				shelf(n,Vector3(side*(half-0.8),0,-front+1.5),3.0)
+			resource("interior_warehouse","wood",p+Vector3(-half+1.2,0,0.4),5)
+			resource("interior_warehouse_water","water",p+Vector3(half-1.25,0,0.3),2)
+		"MERCADO":
+			for side in [-1,1]:
+				shelf(n,Vector3(side*(half-0.75),0,-0.5),3.2)
+			furniture(n,Vector3(half-1.25,0.53,front-1.5),Vector3(2.1,1.06,0.8),timber)
+			resource("interior_market","food",p+Vector3(-1.65,0,-front+1.15),4)
+		"POSTO":
+			furniture(n,Vector3(-half+0.85,0.5,-1.1),Vector3(1.2,1.0,2.5),frame)
+			for i in range(3):
+				cylinder(n,Vector3(half-0.8,0.55,-front+0.75+i*0.9),0.32,1.05,Color("#806348"),10)
+			resource("interior_station","water",p+Vector3(-half+1.15,0,front-1.35),3)
+		"CASA":
+			# Bed, small table, chair, cabinets.
+			furniture(n,Vector3(-half+1.0,0.28,-front+1.7),Vector3(1.45,0.55,2.55),timber)
+			box(n,Vector3(-half+1.0,0.65,-front+1.7),Vector3(1.35,0.23,2.40),Color("#718072"))
+			box(n,Vector3(-half+1.0,0.82,-front+0.87),Vector3(1.15,0.15,0.48),Color("#c8c2ad"))
+			furniture(n,Vector3(half-1.1,0.48,-front+1.2),Vector3(1.5,0.96,1.4),timber)
+			furniture(n,Vector3(half-1.2,0.75,0.8),Vector3(1.35,1.5,0.75),frame)
+			resource("interior_house","food",p+Vector3(1.6,0,front-1.6),3)
+	# Exposed ceiling beam and board strips on the floor.
+	for z in [-front+0.35,0.0,front-0.35]:
+		box(n,Vector3(0,sz.y-0.15,z),Vector3(sz.x-0.2,0.20,0.14),Color("#535c51"))
+
+func furniture(n: Node3D,p: Vector3,sz: Vector3,c: Color) -> void:
+	box(n,p,sz,c,true)
+	box(n,p+Vector3(0,sz.y*0.5+0.03,0),Vector3(sz.x+0.08,0.06,sz.z+0.08),c.lightened(0.16))
+
+func shelf(n: Node3D,p: Vector3,length: float) -> void:
+	box(n,p+Vector3(0,0.95,0),Vector3(0.75,1.9,length),Color("#535c50"),true)
+	for y in [0.38,0.95,1.55]:
+		box(n,p+Vector3(0,y,0),Vector3(0.90,0.08,length+0.04),Color("#927758"))
+	for z in [-length/2,length/2]:
+		box(n,p+Vector3(0,0.98,z),Vector3(0.92,1.96,0.08),Color("#474d45"))
 
 func car(p: Vector3) -> void:
 	var n := Node3D.new()
@@ -422,17 +513,51 @@ func car(p: Vector3) -> void:
 		box(n,Vector3(x,0.78,1.97),Vector3(0.33,0.22,0.08),Color("#ddd3af"))
 
 func resource(id: String, kind: String, pos: Vector3, amount: int) -> void:
-	var colors := {"wood":Color("#9a764d"),"metal":Color("#687d81"),"food":Color("#bfa15e"),"water":Color("#608aa1")}
-	var names := {"wood":"Madeira","metal":"Sucata metálica","food":"Alimentos","water":"Água engarrafada"}
-	var node := box(visuals_root,pos+Vector3(0,0.4,0),Vector3(1.05,0.8,0.85),colors[kind],true)
-	for x in [-0.4,0.4]:
-		box(node,Vector3(x,0.42,0),Vector3(0.13,0.06,0.82),Color("#343f36"))
-	box(node,Vector3(0,0,0.435),Vector3(0.65,0.25,0.018),Color("#e2d2a5"))
-	var l := sign_text(node,Vector3(0,0.73,0),names[kind],27)
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.visibility_range_end = 13.0
-	l.visibility_range_end_margin = 3.0
-	mark(node,"pickup","Coletar %s +%d" % [names[kind],amount],{"key":kind,"amount":amount,"id":id})
+	# One invisible collision target plus original recognizable low-poly props.
+	var node := StaticBody3D.new()
+	node.position = pos+Vector3(0,ground_height(pos.x,pos.z)+0.38,0)
+	visuals_root.add_child(node)
+	var collision := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(1.12,0.76,0.9)
+	collision.shape = shape
+	node.add_child(collision)
+	match kind:
+		"wood":
+			for i in range(4):
+				var log := cylinder(node,Vector3(-0.32+(i%2)*0.62,-0.20+floori(i/2.0)*0.24,0),0.14,0.85,Color("#846044"),9)
+				log.rotation.x = PI/2
+				for z in [-0.432,0.432]:
+					var cut := cylinder(node,log.position+Vector3(0,0,z),0.135,0.024,Color("#c59a64"),9)
+					cut.rotation.x = PI/2
+					var ring := cylinder(node,cut.position+Vector3(0,0,signf(z)*0.014),0.065,0.016,Color("#9f764b"),9)
+					ring.rotation.x = PI/2
+			box(node,Vector3(0,0.16,0.1),Vector3(0.75,0.065,0.2),Color("#b99161"))
+		"metal":
+			for i in range(3):
+				var sheet := box(node,Vector3(0,-0.21+i*0.10,0),Vector3(0.89,0.065,0.59),Color("#6e8589").lerp(Color("#b09377"),i*0.30))
+				sheet.rotation.y = -0.18+i*0.21
+			for i in range(2):
+				var pipe := cylinder(node,Vector3(-0.19+i*0.42,0.07,0.05),0.095,0.75,Color("#545f63"),10)
+				pipe.rotation = Vector3(PI/2,0,0.16-i*0.25)
+				var cap := cylinder(node,pipe.position+Vector3(0,0,0.37),0.065,0.018,Color("#2b383b"),10)
+				cap.rotation.x = PI/2
+		"water":
+			for i in range(3):
+				var p := Vector3(-0.29+i*0.29,-0.10,0.02+(i%2)*0.17)
+				cylinder(node,p,0.125,0.48,Color("#7eabbc"),10)
+				cylinder(node,p+Vector3(0,0.28,0),0.125,0.09,Color("#9abec9"),10,0.43)
+				cylinder(node,p+Vector3(0,0.36,0),0.055,0.08,Color("#346879"),10)
+				cylinder(node,p+Vector3(0,-0.015,0),0.129,0.14,Color("#d9e0d8"),10)
+		"food":
+			for i in range(3):
+				var p := Vector3(-0.30+i*0.30,-0.19+(i%2)*0.28,0.05)
+				cylinder(node,p,0.132,0.29,Color("#c6a166"),12)
+				for y in [-0.145,0.145]:
+					cylinder(node,p+Vector3(0,y,0),0.137,0.035,Color("#929d91"),12)
+				cylinder(node,p,0.135,0.17,Color("#a66048"),12)
+				box(node,p+Vector3(0,0,0.139),Vector3(0.16,0.075,0.012),Color("#e6cf94"))
+	mark(node,"pickup","Coletar %s +%d" % [ITEMS[kind].name,amount],{"key":kind,"amount":amount,"id":id})
 	pickups[id] = node
 
 func make_bunker() -> void:
@@ -463,15 +588,23 @@ func make_bunker() -> void:
 	box(bunker,Vector3(-3.6,-8.23,2.35),Vector3(1.38,0.2,2.45),Color("#9d9a7c"))
 	box(bunker,Vector3(-3.6,-8.05,3.3),Vector3(1.15,0.15,0.5),Color("#c3c6af"))
 	var bed := box(bunker,Vector3(-3.6,-8.14,2.1),Vector3(1.32,0.13,1.7),Color("#687d64"),true)
-	mark(bed,"sleep","Descansar até amanhã")
+	mark(bed,"sleep","Dormir (somente à noite)")
 	var bench := box(bunker,Vector3(3.4,-8.53,2.8),Vector3(2.3,0.85,0.95),Color("#886b4f"),true)
 	sign_text(bench,Vector3(0,0.7,0.52),"BANCADA",35)
+	mark(bench,"workbench","Abrir bancada de fabricação")
 	var food_box := box(bunker,Vector3(3.55,-8.68,0.9),Vector3(1.3,0.7,0.88),Color("#bf9b63"),true)
 	mark(food_box,"eat","Consumir alimento (1)")
 	sign_text(food_box,Vector3(0,0.56,0.47),"RAÇÕES",28)
+	for x in [-0.42,-0.14,0.14,0.42]:
+		cylinder(food_box,Vector3(x,0.50,0),0.12,0.29,Color("#b35f45"),10)
+		cylinder(food_box,Vector3(x,0.65,0),0.128,0.035,Color("#a6b0a5"),10)
 	var water_box := box(bunker,Vector3(3.55,-8.6,-0.4),Vector3(1.3,0.85,0.88),Color("#587d87"),true)
 	mark(water_box,"drink","Beber água (1)")
 	sign_text(water_box,Vector3(0,0.64,0.47),"ÁGUA",28)
+	for x in [-0.35,0,0.35]:
+		cylinder(water_box,Vector3(x,0.57,0.03),0.12,0.37,Color("#7eabbc"),10)
+		cylinder(water_box,Vector3(x,0.81,0.03),0.055,0.09,Color("#346879"),10)
+		cylinder(water_box,Vector3(x,0.55,0.03),0.123,0.13,Color("#e0e4dc"),10)
 	var exit := box(bunker,Vector3(0,-7.62,4.35),Vector3(1.35,2.5,0.2),Color("#a59163"),true)
 	mark(exit,"exit","Subir à superfície")
 	var exit_sign := sign_text(bunker,Vector3(0,-6.2,4.18),"SAÍDA",42)
@@ -541,6 +674,7 @@ func interact() -> void:
 	use_target(target)
 
 func use_target(target: Node3D) -> void:
+	if not is_instance_valid(target) or target.is_queued_for_deletion() or life_state != "awake": return
 	var kind: String = target.get_meta("kind")
 	var data = target.get_meta("data", "")
 	match kind:
@@ -554,29 +688,143 @@ func use_target(target: Node3D) -> void:
 			hud.flash("Abrigo 07 • instale os sistemas da base.")
 		"exit":
 			teleport(Vector3(0,0.12,5),0)
-		"eat":
-			if inventory.food > 0:
-				inventory.food -= 1
-				food = minf(food+36,100)
-				hud.flash("Alimentação recuperada.")
-			else: hud.flash("Sem alimentos.")
-		"drink":
-			if inventory.water > 0:
-				inventory.water -= 1
-				water = minf(water+42,100)
-				hud.flash("Hidratação recuperada.")
-			else: hud.flash("Sem água.")
-		"sleep":
-			day += 1
-			hour = 7.0
-			food = maxf(0,food-15)
-			water = maxf(0,water-20)
-			health = minf(100,health+16)
-			hud.flash("Você descansou. Um novo dia começou.")
+		"eat": consume("food")
+		"drink": consume("water")
+		"sleep": request_sleep()
+		"workbench": hud.show_overlay("craft")
 		"build":
 			build_upgrade(data)
 		"record":
 			discover_record(str(data))
+
+func consume(kind: String) -> bool:
+	if life_state != "awake" or not kind in ["food","water"]: return false
+	if inventory[kind] <= 0:
+		hud.flash("Não há "+ITEMS[kind].name.to_lower()+" na mochila.")
+		return false
+	if (kind == "food" and food >= 99.9) or (kind == "water" and water >= 99.9):
+		hud.flash("Você ainda não precisa consumir este item.")
+		return false
+	inventory[kind] -= 1
+	if kind == "food": food = minf(food+36,100)
+	else: water = minf(water+42,100)
+	hud.flash("Ração consumida." if kind=="food" else "Água consumida.")
+	return true
+
+func next_axe_cost() -> Vector2i:
+	return Vector2i(3,4) if axe_level == 1 else Vector2i(5,7) if axe_level == 2 else Vector2i.ZERO
+
+func upgrade_axe() -> bool:
+	# The UI is only accessible from the bench; validate physical proximity as well.
+	if life_state != "awake" or not in_bunker() or player.global_position.distance_to(Vector3(3.4,-8.53,2.8))>4.4:
+		hud.flash("Use a bancada do Abrigo 07.")
+		return false
+	if axe_level >= 3: return false
+	var cost := next_axe_cost()
+	if inventory.wood < cost.x or inventory.metal < cost.y:
+		hud.flash("Materiais insuficientes.")
+		return false
+	inventory.wood -= cost.x
+	inventory.metal -= cost.y
+	axe_level += 1
+	player.tool_model.set_level(axe_level)
+	hud.flash("Machado melhorado para o nível %d." % axe_level)
+	return true
+
+func request_sleep() -> bool:
+	if life_state != "awake" or not in_bunker(): return false
+	if hour >= 6.0 and hour < 20.0:
+		hud.flash("Você ainda não está cansado. Durma entre 20h e 6h.")
+		return false
+	var wake_day := day+1 if hour>=20.0 else day
+	if wake_day <= last_sleep_wake_day:
+		hud.flash("Você já descansou nesta noite.")
+		return false
+	var hours := (24.0-hour+7.0) if hour>=20.0 else (7.0-hour)
+	var f_cost := 6.0+hours*1.5
+	var w_cost := 8.0+hours*1.8
+	if food-f_cost < 15.0 or water-w_cost < 15.0:
+		hud.flash("Coma e beba antes de dormir. Seu corpo precisa de reservas.")
+		return false
+	sleep_hours = hours
+	sleep_wake_day = wake_day
+	sleep_food_cost = f_cost
+	sleep_water_cost = w_cost
+	life_state = "sleeping"
+	life_elapsed = 0
+	running = false
+	pending_strike = 0
+	player.begin_cinematic("sleep",Vector3(-3.6,-7.89,3.05))
+	hud.begin_cinematic("sleep")
+	return true
+
+func finish_sleep() -> void:
+	day = sleep_wake_day
+	hour = 7.0
+	last_sleep_wake_day = day
+	food = maxf(0.0,food-sleep_food_cost)
+	water = maxf(0.0,water-sleep_water_cost)
+	# Reserve requirements also constrain healing; a weak survivor cannot farm health.
+	if food >= 35.0 and water >= 35.0:
+		health = minf(100.0,health+minf(16.0,sleep_hours*1.6))
+	player.stamina = 100.0
+	player.stamina_delay = 0.0
+	player.end_cinematic()
+	teleport(Vector3(-2.15,-8.9,2.25),0)
+	life_state = "awake"
+	running = true
+	player.enabled = true
+	hud.end_cinematic()
+	update_light()
+	hud.flash("Você acordou. Dia %d • 07:00. Fome e sede consumidas." % day)
+
+func begin_death() -> void:
+	if life_state != "awake": return
+	health = 0.0
+	life_state = "dying"
+	life_elapsed = 0.0
+	deaths += 1
+	running = false
+	pending_strike = 0
+	player.begin_cinematic("death",player.global_position+Vector3(0,0.22,-0.25))
+	hud.begin_cinematic("death")
+
+func respawn() -> void:
+	if life_state != "dead": return
+	# Keep finite construction materials, but dying costs time and consumables.
+	for kind in ["food","water"]:
+		inventory[kind] = maxi(0,inventory[kind]-1)
+	health = 50.0
+	food = 30.0
+	water = 30.0
+	hour += 2.0
+	if hour >= 24.0:
+		hour -= 24.0
+		day += 1
+	player.end_cinematic()
+	teleport(interior_spawn,0)
+	life_state = "awake"
+	running = true
+	player.enabled = true
+	player.stamina = 100.0
+	player.stamina_delay = 0.0
+	hud.end_cinematic()
+	update_light()
+	hud.flash("Você retornou ao abrigo. Recupere seus suprimentos.")
+
+func advance_cinematic(delta: float) -> void:
+	if life_state not in ["sleeping","dying"]: return
+	life_elapsed += delta
+	var sleeping := life_state=="sleeping"
+	var duration := SLEEP_DURATION if sleeping else DEATH_DURATION
+	var progress := clampf(life_elapsed/duration,0,1)
+	player.update_cinematic(delta,progress)
+	hud.update_cinematic(progress,sleeping)
+	if progress>=1.0:
+		if sleeping: finish_sleep()
+		else:
+			life_state = "dead"
+			hud.show_death(deaths)
 
 func make_records() -> void:
 	var locations := {
@@ -681,7 +929,7 @@ func spawn_zombie(p: Vector3) -> void:
 	shape.position.y = 0.875
 	z.add_child(shape)
 	add_child(z)
-	z.position = p
+	z.position = p+Vector3(0,ground_height(p.x,p.z),0)
 	z.wander_angle = rng.randf_range(-PI,PI)
 	
 	z.avatar = Humanoid.new()
@@ -690,7 +938,7 @@ func spawn_zombie(p: Vector3) -> void:
 	enemies.append(z)
 
 func attack() -> void:
-	if not running or last_hit > 0: return
+	if not running or life_state != "awake" or last_hit > 0: return
 	last_hit = player.tool_model.DURATION
 	pending_strike = player.tool_model.STRIKE_AT
 	player.animate_attack()
@@ -719,7 +967,7 @@ func resolve_strike() -> void:
 			if not obstruction.is_empty() and obstruction.collider == enemy:
 				target = enemy
 				closest = offset.length()
-	if is_instance_valid(target) and target.hit():
+	if is_instance_valid(target) and target.hit(axe_level):
 		soundscape.impact()
 		hud.flash("Infectado atingido.")
 		hud.confirm_hit()
@@ -729,15 +977,12 @@ func zombie_defeated(_pos: Vector3) -> void:
 	hud.flash("Infectado eliminado.")
 
 func damage_player(amount: float) -> void:
+	if life_state != "awake": return
 	health = maxf(0,health-amount)
-	soundscape.impact()
-	hud.flash("Você sofreu dano!")
-	if health <= 0:
-		health = 65
-		food = 45
-		water = 45
-		teleport(interior_spawn,0)
-		hud.flash("Você desmaiou e voltou ao abrigo.")
+	if amount>0:
+		soundscape.impact()
+		hud.flash("Você sofreu dano!")
+	if health <= 0: begin_death()
 
 func get_objective() -> String:
 	if not installed.battery and (inventory.wood < 2 or inventory.metal < 4): return "Busque madeira e metal perto do abrigo."
@@ -748,7 +993,7 @@ func get_objective() -> String:
 	return "Abrigo ampliado! Explore e mantenha os sistemas ativos."
 
 func toggle_pause() -> void:
-	if loading: return
+	if loading or life_state != "awake": return
 	running = not running
 	player.enabled = running
 	player.move_touch = Vector2.ZERO
@@ -759,7 +1004,7 @@ func toggle_pause() -> void:
 
 func _physics_process(delta: float) -> void:
 	if not running or not is_instance_valid(player): return
-	hour += delta * 0.025
+	hour += delta * HOUR_RATE
 	if hour >= 24:
 		hour = 0
 		day += 1
@@ -771,7 +1016,9 @@ func _physics_process(delta: float) -> void:
 		if pending_strike <= 0: resolve_strike()
 	if food <= 0 or water <= 0:
 		health = maxf(0,health-delta*1.5)
-		if health <= 0: damage_player(0)
+		if health <= 0:
+			begin_death()
+			return
 	# Battery provides continuous output in the prototype.
 	if installed.battery:
 		energy = minf(100,energy+delta*0.18)
@@ -789,25 +1036,34 @@ func _physics_process(delta: float) -> void:
 			garden_timer = 0
 			inventory.food += 1
 			energy -= 3
-	var brightness := clampf(sin((hour-6)/24.0*TAU)*0.85+0.22,0.07,1.0)
-	sun.light_energy = brightness*1.25
-	sun.rotation_degrees.x = -15-brightness*48
-	env.background_color = Color("#152631").lerp(Color("#a5b7b8"),brightness)
-	env.fog_light_color = Color("#293f4b").lerp(Color("#aab7aa"),brightness)
-	env.ambient_light_energy = 0.18+brightness*0.44
-	if player.position.y < -14: teleport(interior_spawn,0)
+	update_light()
+	if player.position.y < -14: begin_death()
+
+func update_light() -> void:
+	var daylight := clampf(sin((hour-6.0)/12.0*PI),0.0,1.0) if hour>=6.0 and hour<=18.0 else 0.0
+	var twilight := smoothstep(4.5,6.0,hour)*(1.0-smoothstep(18.0,20.0,hour))
+	var brightness := maxf(daylight,0.15*twilight)
+	sun.light_color = Color("#9fb3de").lerp(Color("#ffdfb1"),brightness)
+	sun.light_energy = lerpf(0.14,1.25,brightness)
+	sun.rotation_degrees.x = -12-brightness*52
+	env.background_color = Color("#101a30").lerp(Color("#a5b7b8"),brightness)
+	env.fog_light_color = Color("#162538").lerp(Color("#aab7aa"),brightness)
+	env.ambient_light_energy = 0.20+brightness*0.44
+
 
 func save_game() -> void:
+	if life_state != "awake": return
 	var file := FileAccess.open(save_path,FileAccess.WRITE)
 	if file == null:
 		hud.flash("Falha ao salvar.")
 		return
 	var p: Vector3 = player.position
-	file.store_string(JSON.stringify({"version":1,"position":[p.x,p.y,p.z],"rotation":player.rotation.y,"inventory":inventory,"health":health,"food":food,"water":water,"day":day,"hour":hour,"energy":energy,"installed":installed,"collected":collected,"garden_timer":garden_timer,"water_timer":water_timer,"discovered":discovered}))
+	file.store_string(JSON.stringify({"version":1,"position":[p.x,p.y,p.z],"rotation":player.rotation.y,"inventory":inventory,"health":health,"food":food,"water":water,"day":day,"hour":hour,"energy":energy,"installed":installed,"collected":collected,"garden_timer":garden_timer,"water_timer":water_timer,"discovered":discovered,"axe_level":axe_level,"last_sleep_wake_day":last_sleep_wake_day,"deaths":deaths}))
 	file.close()
 	hud.flash("Partida salva localmente.")
 
 func load_game() -> void:
+	if life_state != "awake": return
 	if not FileAccess.file_exists(save_path):
 		hud.flash("Nenhuma partida salva.")
 		return
@@ -823,6 +1079,7 @@ func load_game() -> void:
 
 func _process(_delta: float) -> void:
 	if loading: return
+	advance_cinematic(_delta)
 	if get_tree().has_meta("pending_save"):
 		var data = get_tree().get_meta("pending_save")
 		get_tree().remove_meta("pending_save")
@@ -838,6 +1095,10 @@ func restore(data: Dictionary) -> void:
 			pickups[id].queue_free()
 			collected.append(id)
 	inventory = data.inventory
+	axe_level = clampi(int(data.get("axe_level",1)),1,3)
+	last_sleep_wake_day = int(data.get("last_sleep_wake_day",0))
+	deaths = int(data.get("deaths",0))
+	player.tool_model.set_level(axe_level)
 	health=data.health
 	food=data.food
 	water=data.water
@@ -851,13 +1112,14 @@ func restore(data: Dictionary) -> void:
 		if Story.RECORDS.has(id) and id not in discovered:
 			discovered.append(id)
 	teleport(Vector3(data.position[0],data.position[1],data.position[2]),data.rotation)
+	update_light()
 	hud.flash("Partida carregada.")
 
 func self_test() -> void:
 	save_path = "user://subsolo_selftest.json"
 	await get_tree().physics_frame
 	assert(is_instance_valid(player))
-	assert(pickups.size() == 14)
+	assert(pickups.size() == 20)
 	teleport(Vector3(-4,0.1,7),0)
 	player.camera.rotation.x = -0.57
 	await get_tree().physics_frame
@@ -889,6 +1151,10 @@ func self_test() -> void:
 		await get_tree().physics_frame
 	assert(player.is_on_floor())
 	discover_record("radio")
+	teleport(Vector3(2.4,-8.9,2.0),0)
+	assert(upgrade_axe())
+	last_sleep_wake_day = day
+	deaths = 2
 	saving_test()
 
 func saving_test() -> void:
@@ -896,6 +1162,7 @@ func saving_test() -> void:
 	var file := FileAccess.open(save_path,FileAccess.READ)
 	var data = JSON.parse_string(file.get_as_text())
 	assert(data.installed.expansion and data.collected.size() == 6 and "radio" in data.discovered)
+	assert(data.axe_level==2 and data.last_sleep_wake_day==day and data.deaths==2)
 	file.close()
 	get_tree().set_meta("verify_selftest_restore",true)
 	load_game()
@@ -905,9 +1172,10 @@ func verify_selftest_restore() -> void:
 	assert(installed.values().count(true) == 4)
 	assert(collected.size() == 6 and not is_instance_valid(pickups["wood_01"]))
 	assert(in_bunker() and inventory.food == 1 and "radio" in discovered)
+	assert(axe_level==2 and player.tool_model.level==2 and last_sleep_wake_day==day and deaths==2)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://subsolo_selftest.json"))
 	get_tree().remove_meta("verify_selftest_restore")
-	print("SUBSOLO SELF TEST PASS: aim ray, pickup, costs, expansion, consumption, travel, floor collision, save & reload")
+	print("SUBSOLO SELF TEST PASS: aim ray, pickup, costs, expansion, consumption, travel, floor collision, save & new progression reload")
 	get_tree().quit()
 
 func confirm_game_running() -> void:

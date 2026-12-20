@@ -50,6 +50,9 @@ func bake() -> void:
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(DIR+file))
 		save_asset(sounds.sound(data[0],data[1],data[2]),file)
 	sounds.free()
+	var ground = load("res://scripts/terrain.gd").make_mesh()
+	save_asset(ground,"terrain_mesh.res")
+	save_asset(ground.create_trimesh_shape(),"terrain_collision.res")
 	print("SUBSOLO ASSET BAKE PASS")
 	await process_frame
 	quit()

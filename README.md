@@ -1,4 +1,4 @@
-# SUBSOLO — Alfa 0.2.1 | Vale da Cinza
+# SUBSOLO — Alfa 0.3.0 | Vale da Cinza
 
 Jogo original de sobrevivência FPS, exploração pós-apocalíptica e construção modular de abrigo. Godot 4.8, GDScript, PC e Android arm64. Android usa Mobile/Vulkan (configuração que funcionou no PowerVR BXM-8-256 do aparelho de teste); o fallback OpenGL permanece desativado.
 
@@ -44,3 +44,10 @@ Os recursos originais são pré-calculados no build para reduzir a carga inicial
 
 ## Limites do alfa
 O mapa ainda é 240 × 240 unidades com bordas e construção de módulos predefinidos. O novo corpo/articulação é low-poly procedural, não um rig com mocap. Sem multiplayer e sem campanha obrigatória. A nova APK tem pacote independente de debug: saves das versões anteriores não são importados automaticamente; chave persistente ainda pendente.
+
+## Alfa 0.3.0 — Sobrevivência e exploração
+- Sono: interagir com cama no abrigo entre 20h e 6h, com reservas adequadas. Avança ao dia correto às 07:00 e consome fome/sede; não cura se as reservas ficarem baixas.
+- Mochila: selecione ícones e use água/ração; a barra de atalhos permite consumo rápido (teclas 1/2/3 no PC). Use a bancada para fabricar níveis do machado e sistemas do abrigo. Recursos aparecem como modelos físicos.
+- Cinco interiores acessíveis com suprimentos; relevo com colisão, estradas e fundações preservadas, dia/noite e câmera de sono/morte.
+- Morte exige retorno ao abrigo na tela de morte e tem custo em tempo e consumíveis. Materiais de construção são preservados por serem finitos no alfa.
+- Testes headless abrangem sono, morte, terreno, navegação de interiores, grid, progressão, controles e saves; GPU física ainda deve ser testada.

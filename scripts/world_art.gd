@@ -97,6 +97,7 @@ func make_ground_cover() -> void:
 			continue
 		if p.distance_to(Vector3(-12,0,-13))<7 or p.distance_to(Vector3(26,0,-21))<8 or p.distance_to(Vector3(-26,0,18))<7 or p.distance_to(Vector3(33,0,24))<7:
 			continue
+		p.y = game.ground_height(p.x,p.z)+0.018
 		points.append(p)
 	var multi := MultiMesh.new()
 	multi.transform_format = MultiMesh.TRANSFORM_3D
@@ -171,7 +172,8 @@ func dress_houses() -> void:
 		var p: Vector3 = site[0]
 		var sz: Vector3 = site[1]
 		var front := sz.z/2+0.25
-		detail_box(terrain,p+Vector3(0,0.15,front),Vector3(sz.x+0.4,0.22,0.6),Color("#817d70"))
+		for side in [-1.0,1.0]:
+			detail_box(terrain,p+Vector3(side*(sz.x/4+0.7),0.06,front),Vector3(sz.x/2-1.4,0.12,0.6),Color("#817d70"))
 		detail_box(terrain,p+Vector3(0,sz.y-0.11,front),Vector3(sz.x+0.3,0.16,0.29),Color("#566565"))
 		for side in [-1.0,1.0]:
 			var x: float = side*(sz.x/4+0.7)

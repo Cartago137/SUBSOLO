@@ -1,4 +1,5 @@
 extends CanvasLayer
+const ItemIcon = preload("res://scripts/item_icon.gd")
 const ActionIcon = preload("res://scripts/action_icon.gd")
 const INK := Color("#151e20")
 const TEXT := Color("#e8e8d9")
@@ -14,6 +15,23 @@ var overlay: PanelContainer
 var overlay_title: Label
 var overlay_content: RichTextLabel
 var overlay_kind := ""
+var bag_body: HBoxContainer
+var craft_body: VBoxContainer
+var bag_slots := {}
+var quick_slots := {}
+var selected_item := "axe"
+var selected_name: Label
+var selected_description: Label
+var selected_icon: Control
+var use_item_button: Button
+var craft_info: Label
+var craft_button: Button
+var craft_rows := {}
+var quickbar: HBoxContainer
+var cinema: ColorRect
+var cinema_title: Label
+var cinema_text: Label
+var respawn_button: Button
 var sprint_control: Button
 var pause_controls: Array[Button] = []
 var hot_buttons: Dictionary = {}
@@ -215,11 +233,11 @@ func _ready() -> void:
 	place(hint,Control.PRESET_CENTER,Vector4(-350,28,350,63))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	notice = label(root,"",17,TEXT)
-	place(notice,Control.PRESET_CENTER_BOTTOM,Vector4(-390,-142,390,-110))
+	place(notice,Control.PRESET_CENTER_BOTTOM,Vector4(-390,-218,390,-183))
 	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stamina_panel = make_panel(root,Vector2.ZERO,Vector2(250,0))
-	place(stamina_panel,Control.PRESET_CENTER_BOTTOM,Vector4(-136,-95,136,-38))
+	place(stamina_panel,Control.PRESET_CENTER_BOTTOM,Vector4(-136,-170,136,-113))
 	var stamina_col := VBoxContainer.new()
 	stamina_col.add_theme_constant_override("separation",4)
 	stamina_panel.add_child(stamina_col)
@@ -261,6 +279,16 @@ func _ready() -> void:
 	pause_button = action_button(touch_root,"pause","",Control.PRESET_TOP_RIGHT,Vector4(-65,18,-15,68))
 	touch_root.visible = is_touch
 	intro.visible = not is_touch
+	quickbar = HBoxContainer.new()
+	quickbar.add_theme_constant_override("separation",7)
+	root.add_child(quickbar)
+	place(quickbar,Control.PRESET_CENTER_BOTTOM,Vector4(-141,-103,141,-22))
+	for key in ["axe","food","water"]:
+		var slot := item_slot(quickbar,key,true)
+		quick_slots[key] = slot
+		register_touch_button(slot.button,"quick_"+key)
+		if not is_touch: slot.button.focus_mode = Control.FOCUS_NONE
+
 	pause_panel = PanelContainer.new()
 	pause_panel.add_theme_stylebox_override("panel",panel_style(INK,Color("#617676")))
 	root.add_child(pause_panel)
@@ -286,7 +314,7 @@ func _ready() -> void:
 	overlay = PanelContainer.new()
 	overlay.add_theme_stylebox_override("panel",panel_style(INK,Color("#617676")))
 	root.add_child(overlay)
-	place(overlay,Control.PRESET_CENTER,Vector4(-300,-222,300,222))
+	place(overlay,Control.PRESET_CENTER,Vector4(-380,-254,380,254))
 	var sheet := VBoxContainer.new()
 	sheet.add_theme_constant_override("separation",12)
 	overlay.add_child(sheet)
@@ -298,36 +326,219 @@ func _ready() -> void:
 	overlay_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	overlay_content.custom_minimum_size.y = 260
 	sheet.add_child(overlay_content)
+	make_bag(sheet)
+	make_craft(sheet)
 	button(sheet,"Voltar",close_overlay)
+	make_cinema()
+
 	overlay.hide()
 	get_viewport().size_changed.connect(refresh_layout)
 	touch_root.resized.connect(reset_touch)
 	refresh_layout.call_deferred()
 
+func item_slot(parent: Node, key: String, quick: bool = false) -> Dictionary:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(86,80) if quick else Vector2(92,91)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_stylebox_override("normal",panel_style(Color("#263538"),Color("#526668")))
+	b.add_theme_stylebox_override("hover",panel_style(Color("#394c47"),ACCENT))
+	b.add_theme_stylebox_override("pressed",panel_style(Color("#5b6246"),ACCENT))
+	parent.add_child(b)
+	var icon := ItemIcon.new()
+	icon.item = key
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(icon)
+	place(icon,Control.PRESET_CENTER,Vector4(-26,-34,26,18))
+	var display_name: String = world.ITEMS[key].name if not key.is_empty() else ""
+	if quick and not is_touch: display_name = str(["axe","food","water"].find(key)+1)+" "+display_name
+	var name := label(b,display_name,12,TEXT)
+	place(name,Control.PRESET_CENTER_BOTTOM,Vector4(-42,-24,42,-4))
+	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var count := label(b,"",13,ACCENT)
+	place(count,Control.PRESET_TOP_RIGHT,Vector4(-45,2,-5,24))
+	count.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	if key.is_empty(): b.disabled = true
+	elif not quick: b.pressed.connect(func(): select_item(key))
+	return {"button":b,"icon":icon,"count":count,"name":name}
+
+func make_bag(parent: Node) -> void:
+	bag_body = HBoxContainer.new()
+	bag_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	bag_body.add_theme_constant_override("separation",22)
+	parent.add_child(bag_body)
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation",8)
+	bag_body.add_child(left)
+	label(left,"ITENS CARREGADOS",14,MUTED)
+	var grid := GridContainer.new()
+	grid.columns = 4
+	grid.add_theme_constant_override("h_separation",7)
+	grid.add_theme_constant_override("v_separation",7)
+	left.add_child(grid)
+	for key in ["axe","wood","metal","food","water","","","","","","",""]:
+		var slot := item_slot(grid,key)
+		if not key.is_empty(): bag_slots[key] = slot
+	label(left,"Toque em um item para ver detalhes.",14,MUTED)
+	var right := VBoxContainer.new()
+	right.custom_minimum_size.x = 275
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.add_theme_constant_override("separation",12)
+	bag_body.add_child(right)
+	selected_icon = ItemIcon.new()
+	selected_icon.custom_minimum_size = Vector2(108,108)
+	right.add_child(selected_icon)
+	selected_name = label(right,"Machado",23,ACCENT)
+	selected_description = label(right,"",17,TEXT)
+	selected_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	selected_description.custom_minimum_size.y = 100
+	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	use_item_button = button(right,"Usar",use_selected_item)
+	bag_body.hide()
+
+func make_craft(parent: Node) -> void:
+	craft_body = VBoxContainer.new()
+	craft_body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	craft_body.add_theme_constant_override("separation",8)
+	parent.add_child(craft_body)
+	craft_info = label(craft_body,"",16,TEXT)
+	craft_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	craft_button = button(craft_body,"Melhorar machado",func():
+		world.upgrade_axe()
+		refresh_craft()
+	)
+	label(craft_body,"SISTEMAS DO ABRIGO",14,ACCENT)
+	for key in ["battery","filter","garden","expansion"]:
+		var row := button(craft_body,"",func():
+			if world.in_bunker() and world.player.global_position.distance_to(Vector3(3.4,-8.53,2.8))<=4.4:
+				world.build_upgrade(key)
+			refresh_craft()
+		)
+		craft_rows[key] = row
+	craft_body.hide()
+
+func refresh_craft() -> void:
+	var c: Vector2i = world.next_axe_cost()
+	craft_info.text = "Machado nível %d  •  Dano %d
+Materiais: %d madeira  |  %d sucata" % [world.axe_level,world.axe_level,world.inventory.wood,world.inventory.metal]
+	craft_button.text = "Machado no nível máximo" if world.axe_level>=3 else "Melhorar ▶ Nível %d   •   %d madeira + %d sucata" % [world.axe_level+1,c.x,c.y]
+	craft_button.disabled = world.axe_level>=3 or world.inventory.wood<c.x or world.inventory.metal<c.y
+	var details := {"battery":["Bateria",0,4],"filter":["Filtro de água",2,3],"garden":["Horta",5,2],"expansion":["Expansão",6,6]}
+	for key in craft_rows:
+		var info: Array = details[key]
+		var row: Button = craft_rows[key]
+		row.text = "%s  ✓ instalado" % info[0] if world.installed[key] else "%s   •   %d madeira + %d sucata" % info
+		row.disabled = world.installed[key] or world.inventory.wood<info[1] or world.inventory.metal<info[2]
+
+func select_item(key: String) -> void:
+	selected_item = key
+	update_inventory()
+
+func use_selected_item() -> void:
+	if selected_item in ["food","water"]: world.consume(selected_item)
+	elif selected_item == "axe":
+		close_overlay()
+		return
+	update_inventory()
+
+func update_inventory() -> void:
+	for collection in [bag_slots,quick_slots]:
+		for key in collection:
+			var slot: Dictionary = collection[key]
+			var count: int = world.axe_level if key=="axe" else int(world.inventory[key])
+			var value := "Nv.%d" % count if key=="axe" else "×%d" % count
+			if slot.count.text != value:
+				slot.count.text = value
+				slot.icon.level = world.axe_level
+				slot.icon.queue_redraw()
+			if collection == bag_slots:
+				slot.button.self_modulate = Color("#f2cf8f") if selected_item==key else Color.WHITE
+			else:
+				slot.button.self_modulate = Color(1,1,1,0.52) if key!="axe" and count==0 else Color.WHITE
+	if overlay_kind == "bag":
+		selected_icon.item = selected_item
+		selected_icon.level = world.axe_level
+		selected_icon.queue_redraw()
+		selected_name.text = world.ITEMS[selected_item].name+("  Nv.%d" % world.axe_level if selected_item=="axe" else "  ×%d" % world.inventory[selected_item])
+		selected_description.text = world.ITEMS[selected_item].desc+("
+Dano: %d" % world.axe_level if selected_item=="axe" else "")
+		use_item_button.text = "Voltar ao jogo com machado" if selected_item=="axe" else "Comer ração" if selected_item=="food" else "Beber água" if selected_item=="water" else "Material de fabricação"
+		var need_full: bool = (selected_item=="food" and world.food>=99.9) or (selected_item=="water" and world.water>=99.9)
+		if need_full: selected_description.text += "\nVocê não precisa consumir agora."
+		use_item_button.disabled = selected_item in ["wood","metal"] or need_full or (selected_item!="axe" and world.inventory[selected_item]<=0)
+
 func show_overlay(kind: String) -> void:
+	if world.life_state!="awake": return
 	if world.running:
 		world.toggle_pause()
 	overlay_kind = kind
 	pause_panel.hide()
-	overlay_title.text = "MOCHILA" if kind == "bag" else "DIÁRIO DE CAMPO"
+	overlay_title.text = "MOCHILA" if kind == "bag" else "BANCADA DE FABRICAÇÃO" if kind=="craft" else "DIÁRIO DE CAMPO"
+	bag_body.visible = kind=="bag"
+	craft_body.visible = kind=="craft"
+	overlay_content.visible = kind=="journal"
+	quickbar.hide()
 	if kind == "bag":
-		overlay_content.text = """SUPRIMENTOS
-
-Madeira    %d
-Sucata metálica    %d
-Alimentos    %d
-Água potável    %d
-
-ENERGIA DO ABRIGO   %d%%
-
-Use as estações do abrigo para melhorar equipamentos e consumir recursos.""" % [world.inventory.wood,world.inventory.metal,world.inventory.food,world.inventory.water,world.energy]
+		update_inventory()
+	elif kind == "craft":
+		refresh_craft()
 	else:
 		overlay_content.text = world.journal_text()
 	overlay.show()
 
+func make_cinema() -> void:
+	cinema = ColorRect.new()
+	cinema.color = Color(0.04,0.05,0.05,0)
+	cinema.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(cinema)
+	cinema.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var center := VBoxContainer.new()
+	cinema.add_child(center)
+	place(center,Control.PRESET_CENTER,Vector4(-280,-96,280,98))
+	center.add_theme_constant_override("separation",18)
+	cinema_title = label(center,"",35,ACCENT)
+	cinema_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cinema_text = label(center,"",19,TEXT)
+	cinema_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	cinema_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	respawn_button = button(center,"Retornar ao abrigo",world.respawn)
+	respawn_button.hide()
+	cinema.hide()
+
+func begin_cinematic(kind: String) -> void:
+	reset_touch()
+	touch_root.hide()
+	quickbar.hide()
+	overlay.hide()
+	pause_panel.hide()
+	crosshair.hide()
+	cinema_title.text = "DESCANSANDO" if kind=="sleep" else ""
+	cinema_text.text = "Amanhã começa um novo dia." if kind=="sleep" else ""
+	respawn_button.hide()
+	cinema.color = Color(0.03,0.05,0.05,0)
+	cinema.show()
+	if not is_touch: Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
+func update_cinematic(progress: float,sleeping: bool) -> void:
+	var alpha := smoothstep(0.17,0.76,progress)
+	cinema.color = Color(0.025,0.042,0.045,alpha) if sleeping else Color(0.16,0.025,0.025,alpha*0.94)
+	if not sleeping and progress>0.6: cinema_title.text = "VOCÊ NÃO RESISTIU"
+
+func show_death(count: int) -> void:
+	cinema_title.text = "VOCÊ MORREU"
+	cinema_text.text = "Mortes: %d. Retornar custa 2 horas e uma ração e água, se houver. Seus materiais permanecem." % count
+	respawn_button.show()
+
+func end_cinematic() -> void:
+	cinema.hide()
+	crosshair.show()
+	touch_root.visible = is_touch
+	quickbar.show()
+	if not is_touch and DisplayServer.get_name()!="headless": Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
+
 func close_overlay() -> void:
 	overlay.hide()
 	overlay_kind = ""
+	quickbar.show()
 	if not world.running:
 		world.toggle_pause()
 
@@ -336,6 +547,7 @@ func show_pause(value: bool) -> void:
 	overlay.hide()
 	pause_panel.visible = value
 	touch_root.visible = is_touch and not value
+	quickbar.visible = not value
 
 func flash(words: String) -> void:
 	notice.text = words
@@ -357,8 +569,9 @@ func _process(delta: float) -> void:
 		if notice_time <= 0:
 			notice.text = ""
 	if not is_instance_valid(world.player): return
+	update_inventory()
 	var clock: int = int(world.hour)
-	location.text = "%s  ·  D%02d  %02d:%02d" % ["ABRIGO 07" if world.in_bunker() else "VALE DA CINZA",world.day,clock,int((world.hour-clock)*60)]
+	location.text = "%s  ·  D%02d  %02d:%02d" % ["ABRIGO 07" if world.in_bunker() else ("VALE DA CINZA • NOITE" if world.is_night() else "VALE DA CINZA"),world.day,clock,int((world.hour-clock)*60)]
 	var values: Array[float] = [world.health,world.food,world.water]
 	for i in range(values.size()):
 		condition_bars[i].value = values[i]
@@ -451,6 +664,9 @@ func claim_button(index: int, b: Button) -> void:
 		"bag": show_overlay("bag")
 		"journal": show_overlay("journal")
 		"pause": world.toggle_pause()
+		"quick_axe": world.hud.flash("Machado • nível %d" % world.axe_level)
+		"quick_food": world.consume("food")
+		"quick_water": world.consume("water")
 
 func release_finger(index: int) -> void:
 	captured_fingers.erase(index)
@@ -476,6 +692,13 @@ func _notification(what: int) -> void:
 # never steals the look finger; touches in unused space remain available for look.
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
+		if world.life_state != "awake": return
+		if world.running and event.keycode in [KEY_1,KEY_2,KEY_3]:
+			if event.keycode==KEY_2: world.consume("food")
+			elif event.keycode==KEY_3: world.consume("water")
+			else: world.hud.flash("Machado • nível %d" % world.axe_level)
+			get_viewport().set_input_as_handled()
+			return
 		if event.keycode == KEY_J:
 			get_viewport().set_input_as_handled()
 			if overlay.visible: close_overlay()

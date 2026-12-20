@@ -99,6 +99,13 @@ func run() -> void:
 		check(hud.overlay.visible and not world.running and hud.overlay_title.text.contains("DIÁRIO"),"journal accessible")
 		hud.close_overlay()
 		check(world.running and not hud.overlay.visible,"journal close resumes")
+		hud.show_overlay("bag")
+		await frames()
+		check(safe.encloses(hud.overlay.get_global_rect()),"inventory contained "+str(dimensions))
+		for key in hud.bag_slots:
+			check(hud.overlay.get_global_rect().encloses(hud.bag_slots[key].button.get_global_rect()),"bag item contained")
+		hud.close_overlay()
+		await frames()
 		print("MOBILE LAYOUT checked ", dimensions)
 	# Exact 3-second stamina gate, actual visual status logic and animation states.
 	world.player.stamina = 100.0
@@ -143,13 +150,13 @@ func run() -> void:
 	axe.pose(0.10,false,false,0.0,0.0)
 	var raised: Vector3 = axe.grip.position
 	axe.pose(0.08,false,false,0.0,0.0)
-	check(axe.grip.position.x < raised.x-0.3 and axe.grip.position.y < raised.y-0.1,"axe chops diagonally after wind-up")
+	check(absf(axe.grip.position.x-raised.x)<0.2 and axe.grip.position.z < raised.z-0.4 and axe.grip.position.y < raised.y-0.1,"axe chops forward after wind-up")
 	var wrist: Vector3 = axe.grip.transform * Vector3(0.045,-0.025,0.067)
 	check((axe.sleeve.position+axe.sleeve.basis.y*0.5).distance_to(wrist)<0.01,"sleeve stays connected to wrist")
 	axe.pose(0.30,false,false,0.0,0.0)
 	check(axe.grip.position.is_equal_approx(axe.REST),"axe returns to rest")
 	for child in avatar.torso.get_children():
-		if child is MeshInstance3D: check(child.layers==2,"local torso clipped from camera only")
+		if child is MeshInstance3D: check(child.layers==1,"local torso restored on camera-visible layer")
 	check(ResourceLoader.exists("res://generated/rig_0.res"),"prebaked rig in test build")
 	check(ResourceLoader.exists("res://generated/audio_wind.res"),"prebaked audio in test build")
 	check(ResourceLoader.exists("res://generated/surface_191.res"),"prebaked terrain in test build")
@@ -170,6 +177,78 @@ func run() -> void:
 	check(target.health==3 and world.pending_strike>0.0,"hit waits for chop")
 	await get_tree().create_timer(0.26).timeout
 	check(target.health==2 and hud.hit_feedback>0.0,"strike lands and confirms hit")
+	# Sleep requires evening and supplies, then applies costs only once and persists a wake day.
+	world.teleport(world.interior_spawn,0)
+	world.health = 50.0
+	world.food = 100.0
+	world.water = 100.0
+	world.hour = 12.0
+	check(not world.request_sleep() and world.life_state=="awake","daytime sleep denied")
+	world.hour = 22.0
+	world.food = 0
+	check(not world.request_sleep() and world.health==50.0,"starvation denies sleep and healing")
+	world.food = 100
+	var previous_day: int = world.day
+	check(world.request_sleep() and world.life_state=="sleeping" and not world.running and hud.cinema.visible,"sleep cinematic begins")
+	var sleep_start: Vector3 = world.player.camera.position
+	world.advance_cinematic(1.2)
+	check(world.player.camera.position.distance_to(sleep_start)>0.1,"sleep moves camera")
+	world.advance_cinematic(3)
+	check(world.day==previous_day+1 and is_equal_approx(world.hour,7.0) and world.health>50 and world.food<100 and world.water<100,"sleep costs supplies and wakes at dawn")
+	check(not world.request_sleep(),"no infinite sleep at dawn")
+	world.hour = 2.0
+	check(not world.request_sleep(),"same night wake guard")
+	world.hour = 12.0
+	world.update_light()
+	var day_light: float = world.sun.light_energy
+	world.hour = 0.0
+	world.update_light()
+	check(world.sun.light_energy<day_light*0.3,"night is substantially darker")
+	# Death is deliberate and persistent; it is not an instant free revive.
+	world.damage_player(200)
+	check(world.life_state=="dying" and world.health==0 and not world.running,"death cinematic not immediate respawn")
+	world.advance_cinematic(3)
+	check(world.life_state=="dead" and hud.respawn_button.visible and world.health==0,"death screen")
+	world.respawn()
+	check(world.life_state=="awake" and world.health==50 and world.food==30 and world.in_bunker(),"respawn with consequences")
+	# Grid selection, consumables, costed weapon tiers and physical workshop.
+	world.teleport(Vector3(2.4,-8.9,2.0),0)
+	hud.show_overlay("bag")
+	check(hud.bag_body.visible and hud.bag_slots.size()==5 and not world.running,"interactive inventory grid")
+	hud.select_item("water")
+	world.inventory.water = 2
+	world.water = 20
+	hud.use_selected_item()
+	check(world.inventory.water==1 and world.water==62,"consume from backpack")
+	hud.close_overlay()
+	world.inventory.wood = 8
+	world.inventory.metal = 11
+	hud.show_overlay("craft")
+	check(hud.craft_body.visible and not hud.craft_button.disabled,"bench shows affordable recipe")
+	check(world.upgrade_axe() and world.axe_level==2 and world.inventory.wood==5 and world.inventory.metal==7,"costed axe tier 2")
+	check(world.upgrade_axe() and world.axe_level==3 and world.inventory.wood==0 and world.inventory.metal==0 and not world.upgrade_axe(),"tier 3 and max cap")
+	hud.close_overlay()
+	# Confirm terrain is not merely decoration: collision and actual movement through doorways.
+	check(world.ground_height(-83,75)>1.0 or world.ground_height(-95,-72)>1.0,"terrain has relief")
+	check(ResourceLoader.exists("res://generated/terrain_mesh.res") and ResourceLoader.exists("res://generated/terrain_collision.res"),"terrain prebaked")
+	world.running = false
+	world.player.enabled = true
+	for name in world.house_doors:
+		var entry: Dictionary = world.house_doors[name]
+		var p: Vector3 = entry.center+Vector3(0,0.08,entry.size.z/2+1.5)
+		world.teleport(p,0)
+		world.player.move_touch = Vector2(0,-1)
+		for frame in range(65):
+			await get_tree().physics_frame
+		check(world.player.position.z < entry.center.z+entry.size.z/2-0.5,"walk through doorway "+name)
+		check(world.player.is_on_floor(),"house floor "+name)
+	world.player.move_touch = Vector2.ZERO
+	world.running = true
+	world.teleport(Vector3(-83,world.ground_height(-83,75)+0.30,75),0)
+	for frame in range(40):
+		await get_tree().physics_frame
+	check(world.player.is_on_floor() and world.player.position.y>1.0,"physical elevated ground")
+	world.teleport(world.interior_spawn,0)
 	world.discover_record("radio")
 	check("radio" in world.discovered and "Iara" in world.journal_text(),"optional story")
 	check(world.records.size()==4,"four discoverable records")
@@ -177,4 +256,5 @@ func run() -> void:
 		print("SUBSOLO MOBILE LAYOUT PASS")
 		print("SUBSOLO EVOLUTION PASS")
 		print("SUBSOLO POLISH PASS")
+		print("SUBSOLO SURVIVAL PASS")
 	get_tree().quit(1 if failed else 0)

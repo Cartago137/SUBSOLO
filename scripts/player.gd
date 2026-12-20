@@ -21,6 +21,10 @@ var walking := false
 var bob := 0.0
 var tool_model: Node3D
 var swing := 0.0
+var cinematic := ""
+var cinematic_start := Vector3.ZERO
+var cinematic_goal := Vector3.ZERO
+var cinematic_rot := Vector3.ZERO
 signal interacted
 signal attacked
 signal pause_requested
@@ -36,7 +40,9 @@ func _ready() -> void:
 	shape.position.y = 0.875
 	add_child(shape)
 	camera = Camera3D.new()
-	camera.position = Vector3(0, 1.62, -0.10)
+	camera.position = Vector3(0, 1.62, -0.24)
+	floor_snap_length = 0.36
+	floor_max_angle = deg_to_rad(47)
 	camera.fov = 79.0
 	camera.keep_aspect = Camera3D.KEEP_HEIGHT
 	camera.near = 0.05
@@ -47,8 +53,43 @@ func _ready() -> void:
 	avatar = Humanoid.new()
 	add_child(avatar)
 	avatar.make(false,0,true)
+	avatar.position.z = 0.09
 	tool_model = AxeView.new()
 	camera.add_child(tool_model)
+
+func begin_cinematic(kind: String, goal: Vector3) -> void:
+	cinematic = kind
+	enabled = false
+	move_touch = Vector2.ZERO
+	sprint_touch = false
+	velocity = Vector3.ZERO
+	cinematic_start = camera.position
+	cinematic_rot = camera.rotation
+	cinematic_goal = to_local(goal)
+	tool_model.hide()
+	if kind == "death": avatar.fall()
+	else: avatar.hide()
+
+func update_cinematic(delta: float, progress: float) -> void:
+	var t := smoothstep(0.0,0.62,progress)
+	camera.position = cinematic_start.lerp(cinematic_goal,t)
+	var target_rot := Vector3(1.23,0,0.10) if cinematic == "sleep" else Vector3(-0.28,0,1.22)
+	camera.rotation = cinematic_rot.lerp(target_rot,t)
+	if cinematic == "death": avatar.animate(delta,0,false)
+
+func end_cinematic() -> void:
+	cinematic = ""
+	avatar.death_time = 0.0
+	avatar.rotation = Vector3.ZERO
+	avatar.position = Vector3(0,0,0.09)
+	avatar.show()
+	camera.position = Vector3(0,1.62,-0.24)
+	camera.rotation = Vector3.ZERO
+	pitch = 0.0
+	tool_model.show()
+	tool_model.elapsed = tool_model.DURATION
+	tool_model.pose(0.0,false,false,0,0)
+	avatar.animate(0,0,false)
 
 func animate_attack() -> void:
 	tool_model.begin_strike()
@@ -100,6 +141,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		attacked.emit()
 
 func _physics_process(delta: float) -> void:
+	if not cinematic.is_empty(): return
 	var intent := Vector2.ZERO
 	if enabled:
 		intent = Vector2(

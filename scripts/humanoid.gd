@@ -114,10 +114,7 @@ func make(zombie: bool, variant: int = 0, first_person: bool = false) -> void:
 		for f in [0.0,0.04]:
 			cuboid(ankle,Vector3(0,0.043,-0.09-f),Vector3(0.135,0.016,0.018),metal.darkened(0.2))
 	if local_avatar:
-		# FPS view keeps hips and legs; close torso/arms cannot clip through the lens.
-		for child in torso.get_children():
-			if child is MeshInstance3D:
-				child.layers = 2
+		# Torso stays visible. Camera sits farther in front of the chest. Hide duplicate arms only.
 		set_render_layer(arm[0],2)
 		set_render_layer(arm[1],2)
 	batch_parts(self)

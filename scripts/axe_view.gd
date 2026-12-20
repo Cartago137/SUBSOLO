@@ -7,6 +7,8 @@ const REST := Vector3(0.34,-0.41,-0.82)
 var grip: Node3D
 var sleeve: MeshInstance3D
 var elapsed := DURATION
+var blade_material: StandardMaterial3D
+var level := 1
 
 func mat(c: String, metallic := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
@@ -72,6 +74,7 @@ func _ready() -> void:
 	var wood := mat("#946540")
 	var wrap := mat("#413a32")
 	var steel := mat("#708584",0.45)
+	blade_material = steel
 	var edge := mat("#c2d1cb",0.35)
 	var glove := mat("#343d36")
 	var cuff := mat("#6d795d")
@@ -106,6 +109,12 @@ func _ready() -> void:
 	sleeve = tube(self,Vector3.ZERO,0.070,0.096,1.0,cuff)
 	pose(0.0,false,false,0.0,0.0)
 
+func set_level(value: int) -> void:
+	level = clampi(value,1,3)
+	if blade_material != null:
+		blade_material.albedo_color = [Color("#708584"),Color("#a2b4b8"),Color("#c7bfa3")][level-1]
+		blade_material.metallic = 0.45+0.13*(level-1)
+
 func begin_strike() -> void:
 	elapsed = 0.0
 
@@ -118,10 +127,10 @@ func pose(delta: float, walking: bool, sprint: bool, bob: float, interact: float
 		rot.z -= 0.17
 	pos.y -= sin(interact*PI)*0.10
 	if elapsed < DURATION:
-		var raised := Vector3(0.54,-0.16,-0.67)
-		var chopped := Vector3(0.04,-0.43,-0.96)
-		var raised_rot := Vector3(-0.30,-0.18,-0.78)
-		var chopped_rot := Vector3(0.80,0.35,1.35)
+		var raised := Vector3(0.24,0.10,-0.61)
+		var chopped := Vector3(0.15,-0.28,-1.12)
+		var raised_rot := Vector3(0.48,-0.35,-0.16)
+		var chopped_rot := Vector3(-1.02,-1.16,-0.10)
 		if elapsed < 0.10:
 			var t := smoothstep(0.0,0.10,elapsed)
 			pos = pos.lerp(raised,t)
