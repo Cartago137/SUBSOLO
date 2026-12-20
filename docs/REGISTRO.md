@@ -20,3 +20,6 @@ Usuário confirmou que abriu 0.1.0 e o app fechou após a logo da Godot. APK ins
 
 ## 2026-12-20 — Diagnóstico sem computador
 Usuário informou que o projeto também fecha quando executado pelo editor Godot Android; avisos de conversão RGBAFloat para RGBAHalf no editor não são prova de falha fatal. Branch experimental diagnostic/startup, APK 0.1.1-diagnostic, pacote independente com inicialização 2D, testes 3D simples e sombras/névoa e checkpoints persistentes da criação do cenário original. Sem alteração deliberada do renderizador ou mecânica. Baseline da versão principal permanece 0.1.0.
+
+## 2026-12-20 13:14:26 -0300 — APK de diagnóstico entregue
+Branch diagnostic/startup, commit 841116f043988bd291dcdccbe5c8e1e227c30775, run 50648809263, artifact 17375077722, APK 0.1.1-diagnostic code 2 (pacote com.cartago137.subsolo.diagnostic), 27551456 bytes, SHA-256 9083fcef2b2c0480622e2f936fec454a074483f9b985a0fdd29fc9d44a730491. Testes headless do protótipo e do diagnóstico passaram; assinatura verificada no CI. Aguardar usuário testar em aparelho físico. Não é correção confirmada e não substitui 0.1.0 principal.
