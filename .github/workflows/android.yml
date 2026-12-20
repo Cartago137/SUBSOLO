@@ -1,0 +1,93 @@
+name: Android APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      GODOT_VERSION: '4.8'
+      APK_NAME: SUBSOLO-0.1.0.apk
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Android SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install 'platform-tools' 'build-tools;36.1.0' 'platforms;android-36'
+      - name: Install official Godot and export templates
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          curl -fL --retry 3 "$BASE/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip" -o /tmp/godot.zip
+          unzip -q /tmp/godot.zip -d /tmp/godot
+          install -m755 "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+          # Prefer a platform-specific template archive when the official release supplies one.
+          python3 - <<'PY'
+          import json, os, urllib.request
+          v=os.environ['GODOT_VERSION']
+          req=urllib.request.Request(f'https://api.github.com/repos/godotengine/godot-builds/releases/tags/{v}-stable',headers={'User-Agent':'SUBSOLO-CI'})
+          with urllib.request.urlopen(req) as f: rel=json.load(f)
+          assets=rel['assets']
+          android=[a for a in assets if a['name'].endswith('.tpz') and 'android' in a['name'].lower()]
+          full=[a for a in assets if a['name']==f'Godot_v{v}-stable_export_templates.tpz']
+          selected=(android or full)[0]
+          print('Template asset:',selected['name'])
+          with open('/tmp/template-url','w') as f: f.write(selected['browser_download_url'])
+          PY
+          curl -fL --retry 3 "$(cat /tmp/template-url)" -o /tmp/templates.tpz
+          mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          python3 - <<'PY'
+          import pathlib,zipfile,os,shutil
+          dest=pathlib.Path.home()/'.local/share/godot/export_templates'/(os.environ['GODOT_VERSION']+'.stable')
+          with zipfile.ZipFile('/tmp/templates.tpz') as z:
+              for n in z.namelist():
+                  name=pathlib.PurePosixPath(n).name
+                  if name in ('android_debug.apk','android_release.apk','android_source.zip','version.txt'):
+                      with z.open(n) as src, (dest/name).open('wb') as dst: shutil.copyfileobj(src,dst)
+          assert (dest/'android_debug.apk').stat().st_size > 10_000_000
+          assert (dest/'android_release.apk').stat().st_size > 10_000_000
+          PY
+      - name: Configure debug signing and editor settings
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.android" "$HOME/.config/godot"
+          keytool -genkeypair -keystore "$HOME/.android/debug.keystore" -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\nexport/android/debug_keystore = "%s"\nexport/android/debug_keystore_user = "androiddebugkey"\nexport/android/debug_keystore_pass = "android"\n' "$ANDROID_HOME" "$JAVA_HOME" "$HOME/.android/debug.keystore" > "$HOME/.config/godot/editor_settings-4.8.tres"
+      - name: Import and verify gameplay baseline
+        shell: bash
+        run: |
+          set -euo pipefail
+          godot --version
+          godot --headless --editor --import --quit
+          godot --headless --path . -- --self-test | tee /tmp/subsolo-test.log
+          grep -q 'SUBSOLO SELF TEST PASS' /tmp/subsolo-test.log
+      - name: Build Android APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          godot --headless --path . --export-debug Android "build/$APK_NAME"
+          test -s "build/$APK_NAME"
+          "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify --verbose "build/$APK_NAME"
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "build/$APK_NAME" | sed -n '1,20p'
+          unzip -l "build/$APK_NAME" | grep 'lib/arm64-v8a/'
+          sha256sum "build/$APK_NAME"
+      - name: Upload installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: SUBSOLO-0.1.0-Android
+          path: build/SUBSOLO-0.1.0.apk
+          if-no-files-found: error
+          retention-days: 30
