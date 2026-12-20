@@ -11,3 +11,6 @@
 
 ## 2026-12-20 12:53:27 -0300 — Preparação Android
 Repositório: Cartago137/SUBSOLO, branch main (público com autorização do usuário). Preset Android arm64, versão 0.1.0 / code 1, workflow GitHub Actions. Baseline 0.1.0 verificado em Godot headless. Compilação ainda pendente. Chave de assinatura de debug efêmera para este teste; atualizações futuras devem usar chave persistente protegida.
+
+## 2026-12-20 13:00:41 -0300 — Primeira APK gerada
+**Versão entregue:** 0.1.0 / versionCode 1. **Branch:** main. **Commit compilado:** 3010d26a6a19390dff20bd49ec30d50a62c947eb. **Run:** 50647316449 (sucesso). **Artifact ID:** 17375155335. **Arquivo:** SUBSOLO-0.1.0.apk, 27538638 bytes, SHA-256 9e644199d1770d1f72a95e6bfc738efaeb032d23cb6fd73a8f692f21ca104344. APK arm64-v8a, min SDK 24, target SDK 36, assinatura v2/v3 verificada, self-test aprovado. **Última versão gerada/entregue:** 0.1.0. **Última versão instalada pelo usuário:** ainda não confirmada. **Pendências:** teste real de instalação, gráficos, FPS e controles no aparelho; definir assinatura persistente protegida antes da próxima atualização (debug efêmera atual pode exigir desinstalação). Falhas anteriores: SDK ausente (50646649889), compressão ETC2/ASTC (50646721882), rate limit API (50646947479), sintaxe workflow (50647115587); corrigidas no run bem-sucedido. Nenhuma alteração funcional desde o protótipo.
