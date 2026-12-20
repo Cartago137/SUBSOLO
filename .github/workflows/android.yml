@@ -37,8 +37,12 @@ jobs:
           fi
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
           echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
-          yes | "$MANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
-          "$MANAGER" --sdk_root="$SDK" --install 'platform-tools' 'build-tools;36.1.0' 'platforms;android-36'
+          if [ -x "$SDK/build-tools/36.1.0/apksigner" ] && [ -f "$SDK/platforms/android-36/android.jar" ] && [ -x "$SDK/platform-tools/adb" ]; then
+            echo "Required SDK packages already installed."
+          else
+            yes | "$MANAGER" --sdk_root="$SDK" --licenses >/dev/null || true
+            "$MANAGER" --sdk_root="$SDK" --install 'platform-tools' 'build-tools;36.1.0' 'platforms;android-36'
+          fi
       - name: Install official Godot and export templates
         shell: bash
         run: |
@@ -48,20 +52,7 @@ jobs:
           unzip -q /tmp/godot.zip -d /tmp/godot
           install -m755 "/tmp/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$RUNNER_TEMP/godot"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-          # Prefer a platform-specific template archive when the official release supplies one.
-          python3 - <<'PY'
-          import json, os, urllib.request
-          v=os.environ['GODOT_VERSION']
-          req=urllib.request.Request(f'https://api.github.com/repos/godotengine/godot-builds/releases/tags/{v}-stable',headers={'User-Agent':'SUBSOLO-CI'})
-          with urllib.request.urlopen(req) as f: rel=json.load(f)
-          assets=rel['assets']
-          android=[a for a in assets if a['name'].endswith('.tpz') and 'android' in a['name'].lower()]
-          full=[a for a in assets if a['name']==f'Godot_v{v}-stable_export_templates.tpz']
-          selected=(android or full)[0]
-          print('Template asset:',selected['name'])
-          with open('/tmp/template-url','w') as f: f.write(selected['browser_download_url'])
-          PY
-          curl -fL --retry 3 "$(cat /tmp/template-url)" -o /tmp/templates.tpz
+          curl -fL --retry 3 "$BASE/Godot_v${GODOT_VERSION}-stable_export_templates.tpz" -o /tmp/templates.tpz"
           mkdir -p "$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
           python3 - <<'PY'
           import pathlib,zipfile,os,shutil
