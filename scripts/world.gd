@@ -2,6 +2,16 @@ extends Node3D
 const Player = preload("res://scripts/player.gd")
 const Zombie = preload("res://scripts/zombie.gd")
 const HUD = preload("res://scripts/hud.gd")
+const Humanoid = preload("res://scripts/humanoid.gd")
+const Story = preload("res://scripts/story.gd")
+const Art = preload("res://scripts/world_art.gd")
+const Soundscape = preload("res://scripts/soundscape.gd")
+var soundscape: Node
+var discovered: Array[String] = []
+var quality := 1
+const QUALITY_FILE := "user://subsolo_video.cfg"
+var records: Dictionary = {}
+var art: Node
 const SAVE_PATH := "user://subsolo_save_v1.json"
 var save_path := SAVE_PATH
 
@@ -41,6 +51,7 @@ func _ready() -> void:
 	rng.seed = 18952
 	StartupProbe.note("22 • Criando ambiente e iluminação")
 	make_environment()
+	load_video_quality()
 	StartupProbe.note("23 • Ambiente criado; montando superfície")
 	visuals_root = Node3D.new()
 	visuals_root.name = "Surface"
@@ -48,6 +59,11 @@ func _ready() -> void:
 	make_surface()
 	StartupProbe.note("24 • Superfície criada; montando bunker")
 	make_bunker()
+	art = Art.new()
+	art.game = self
+	add_child(art)
+	art.decorate()
+	make_records()
 	StartupProbe.note("25 • Bunker criado; montando jogador")
 	player = Player.new()
 	player.name = "Player"
@@ -56,6 +72,9 @@ func _ready() -> void:
 	player.interacted.connect(interact)
 	player.attacked.connect(attack)
 	player.pause_requested.connect(toggle_pause)
+	soundscape = Soundscape.new()
+	soundscape.world = self
+	add_child(soundscape)
 	StartupProbe.note("26 • Jogador criado; montando HUD")
 	hud = HUD.new()
 	hud.world = self
@@ -67,9 +86,32 @@ func _ready() -> void:
 	confirm_game_running()
 	if not OS.has_feature("android") and not OS.has_feature("ios") and DisplayServer.get_name() != "headless":
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-	hud.flash("Encontre suprimentos e volte ao abrigo subterrâneo.")
+	hud.flash("VALE DA CINZA  ·  Procure suprimentos. O Abrigo 07 é seu ponto seguro.")
 	if "--self-test" in OS.get_cmdline_user_args() and not get_tree().has_meta("pending_save"):
 		call_deferred("self_test")
+
+func load_video_quality() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(QUALITY_FILE) == OK:
+		quality = clampi(int(cfg.get_value("video","quality",1)),0,2)
+	elif not (OS.has_feature("android") or OS.has_feature("ios")):
+		quality = 2
+	apply_video_quality()
+
+func apply_video_quality() -> void:
+	# Only 3D scales; HUD remains resolution-independent and sharp.
+	get_viewport().scaling_3d_scale = [0.70,0.85,1.0][quality]
+	sun.directional_shadow_max_distance = [38.0,62.0,85.0][quality]
+
+func quality_name() -> String:
+	return ["Leve","Equilibrada","Alta"][quality]
+
+func cycle_quality() -> void:
+	quality = (quality+1)%3
+	apply_video_quality()
+	var cfg := ConfigFile.new()
+	cfg.set_value("video","quality",quality)
+	cfg.save(QUALITY_FILE)
 
 func material(color: Color, glow := false) -> StandardMaterial3D:
 	var key := str(color) + str(glow)
@@ -149,19 +191,19 @@ func mark(node: Node3D, kind: String, title: String, data = null) -> void:
 func make_environment() -> void:
 	env = Environment.new()
 	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("#9daeb3")
+	env.background_color = Color("#9ea9a8")
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("#b6c4ce")
+	env.ambient_light_color = Color("#a6b8c3")
 	env.ambient_light_energy = 0.57
 	env.fog_enabled = true
-	env.fog_light_color = Color("#b1bcbd")
-	env.fog_density = 0.003
+	env.fog_light_color = Color("#9eaaa7")
+	env.fog_density = 0.006
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-52,-31,0)
-	sun.light_color = Color("#ffe7c3")
+	sun.light_color = Color("#ffdfb1")
 	sun.light_energy = 1.25
 	sun.shadow_enabled = true
 	sun.directional_shadow_max_distance = 70
@@ -169,13 +211,8 @@ func make_environment() -> void:
 
 func make_surface() -> void:
 	var root := visuals_root
-	box(root,Vector3(0,-0.4,0),Vector3(240,0.8,240),Color("#7d8860"),true)
-	# Patchwork of meadows, a faded road and car park.
-	for x in range(-100,101,20):
-		for z in range(-100,101,20):
-			if abs(x) < 12: continue
-			var shade := Color("#7d8860").lerp(Color("#a0a071"),rng.randf_range(0,0.75))
-			box(root,Vector3(x,0.011,z),Vector3(19.9,0.025,19.9),shade)
+	box(root,Vector3(0,-0.4,0),Vector3(240,0.8,240),Color("#697855"),true)
+	# Aged two-lane road and natural meadow dressing from WorldArt.
 	box(root,Vector3(12,0.025,0),Vector3(8,0.038,238),Color("#666d68"))
 	box(root,Vector3(0,0.028,-8),Vector3(80,0.04,7),Color("#6b726d"))
 	for i in range(-110,111,8):
@@ -287,6 +324,8 @@ func resource(id: String, kind: String, pos: Vector3, amount: int) -> void:
 	box(node,Vector3(0,0,0.435),Vector3(0.65,0.25,0.018),Color("#e2d2a5"))
 	var l := sign_text(node,Vector3(0,0.73,0),names[kind],27)
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.visibility_range_end = 13.0
+	l.visibility_range_end_margin = 3.0
 	mark(node,"pickup","Coletar %s +%d" % [names[kind],amount],{"key":kind,"amount":amount,"id":id})
 	pickups[id] = node
 
@@ -392,6 +431,7 @@ func interact() -> void:
 	if target == null:
 		hud.flash("Aproxime-se e olhe para um objeto interativo.")
 		return
+	player.animate_interact()
 	use_target(target)
 
 func use_target(target: Node3D) -> void:
@@ -429,6 +469,41 @@ func use_target(target: Node3D) -> void:
 			hud.flash("Você descansou. Um novo dia começou.")
 		"build":
 			build_upgrade(data)
+		"record":
+			discover_record(str(data))
+
+func make_records() -> void:
+	var locations := {
+		"radio": [bunker,Vector3(3.4,-7.95,2.8)],
+		"workshop": [visuals_root,Vector3(-12,0.62,-11)],
+		"warehouse": [visuals_root,Vector3(26,0.62,-20)],
+		"relay": [visuals_root,Vector3(4,0.65,-60)]
+	}
+	for id in Story.ORDER:
+		var loc: Array = locations[id]
+		if id == "workshop" or id == "warehouse":
+			box(loc[0],loc[1]-Vector3(0,0.35,0),Vector3(0.8,0.52,0.64),Color("#686453"),true)
+		var device := box(loc[0],loc[1],Vector3(0.58,0.2,0.40),Color("#343d3c"),true)
+		box(device,Vector3(0,0.09,0),Vector3(0.48,0.025,0.30),Color("#798277"))
+		box(device,Vector3(-0.10,0.113,0.02),Vector3(0.19,0.03,0.16),Color("#c6ae72"),false,true)
+		var antenna := cylinder(device,Vector3(0.23,0.27,0.11),0.016,0.42,Color("#949c8c"),6)
+		antenna.rotation.z = -0.12
+		var l := sign_text(device,Vector3(0,0.5,0),"REGISTRO",24)
+		l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		l.visibility_range_end = 10.0
+		mark(device,"record","Ler "+Story.RECORDS[id].title,id)
+		records[id] = device
+
+func discover_record(id: String) -> void:
+	if not Story.RECORDS.has(id): return
+	if id not in discovered:
+		discovered.append(id)
+		hud.flash("NOVO REGISTRO  ·  "+Story.RECORDS[id].title+"  —  Abra o diário.")
+	else:
+		hud.flash("Registro já catalogado no diário.")
+
+func journal_text() -> String:
+	return Story.render(discovered)
 
 func build_upgrade(key: String, free := false) -> bool:
 	if installed[key]: return false
@@ -449,6 +524,10 @@ func build_upgrade(key: String, free := false) -> bool:
 			energy = minf(100,energy+50)
 			box(bunker,where,Vector3(1.8,1.35,1.1),Color("#60745d"),true)
 			box(bunker,where+Vector3(0,0.2,0.57),Vector3(1.3,0.35,0.08),Color("#a9d08c"),false,true)
+			for x in [-0.62,-0.43,0.43,0.62]:
+				box(bunker,where+Vector3(x,-0.27,0.57),Vector3(0.09,0.32,0.05),Color("#394b40"))
+			for x in [-0.54,0.54]:
+				cylinder(bunker,where+Vector3(x,0.72,0),0.12,0.11,Color("#8e9f97"),8)
 		"filter":
 			box(bunker,where,Vector3(1.6,1.2,1),Color("#6d9291"),true)
 			for x in [-0.45,0.0,0.45]:
@@ -496,26 +575,25 @@ func spawn_zombie(p: Vector3) -> void:
 	add_child(z)
 	z.position = p
 	z.wander_angle = rng.randf_range(-PI,PI)
-	box(z,Vector3(0,1.12,0),Vector3(0.62,0.72,0.36),Color("#6e7760"))
-	box(z,Vector3(0,1.67,0),Vector3(0.42,0.42,0.4),Color("#9aa282"))
-	for x in [-0.18,0.18]:
-		box(z,Vector3(x,0.41,0),Vector3(0.26,0.8,0.27),Color("#4d5954"))
-		var arm := box(z,Vector3(x*2.2,1.21,0.19),Vector3(0.19,0.22,0.71),Color("#9aa282"))
-		arm.rotation.x = -0.25
-	for x in [-0.095,0.095]:
-		box(z,Vector3(x,1.72,0.207),Vector3(0.05,0.045,0.022),Color("#e4d1a0"))
+	
+	z.avatar = Humanoid.new()
+	z.add_child(z.avatar)
+	z.avatar.make(true,enemies.size(),false)
 	enemies.append(z)
 
 func attack() -> void:
 	if not running or last_hit > 0: return
 	last_hit = 0.48
 	player.animate_attack()
+	soundscape.swing()
 	var origin: Vector3 = player.camera.global_position
 	var direction: Vector3 = -player.camera.global_basis.z
 	var q := PhysicsRayQueryParameters3D.create(origin,origin+direction*2.8,1 | 4,[player.get_rid()])
 	var result := get_world_3d().direct_space_state.intersect_ray(q)
 	if not result.is_empty() and result.collider.has_method("hit"):
-		if result.collider.hit(): hud.flash("Infectado atingido.")
+		if result.collider.hit():
+			soundscape.impact()
+			hud.flash("Infectado atingido.")
 	else: hud.flash("Ataque corpo a corpo.")
 
 func zombie_defeated(_pos: Vector3) -> void:
@@ -524,6 +602,7 @@ func zombie_defeated(_pos: Vector3) -> void:
 
 func damage_player(amount: float) -> void:
 	health = maxf(0,health-amount)
+	soundscape.impact()
 	hud.flash("Você sofreu dano!")
 	if health <= 0:
 		health = 65
@@ -533,7 +612,7 @@ func damage_player(amount: float) -> void:
 		hud.flash("Você desmaiou e voltou ao abrigo.")
 
 func get_objective() -> String:
-	if collected.size() < 2: return "Colete madeira e metal nas proximidades."
+	if not installed.battery and (inventory.wood < 2 or inventory.metal < 4): return "Busque madeira e metal perto do abrigo."
 	if not installed.battery: return "Entre no abrigo e instale a bateria."
 	if not installed.filter: return "Instale o filtro para obter água."
 	if not installed.garden: return "Construa uma horta subterrânea."
@@ -581,7 +660,8 @@ func _physics_process(delta: float) -> void:
 	var brightness := clampf(sin((hour-6)/24.0*TAU)*0.85+0.22,0.07,1.0)
 	sun.light_energy = brightness*1.25
 	sun.rotation_degrees.x = -15-brightness*48
-	env.background_color = Color("#1b2b43").lerp(Color("#aababb"),brightness)
+	env.background_color = Color("#152631").lerp(Color("#a5b7b8"),brightness)
+	env.fog_light_color = Color("#293f4b").lerp(Color("#aab7aa"),brightness)
 	env.ambient_light_energy = 0.18+brightness*0.44
 	if player.position.y < -14: teleport(interior_spawn,0)
 
@@ -591,7 +671,7 @@ func save_game() -> void:
 		hud.flash("Falha ao salvar.")
 		return
 	var p: Vector3 = player.position
-	file.store_string(JSON.stringify({"version":1,"position":[p.x,p.y,p.z],"rotation":player.rotation.y,"inventory":inventory,"health":health,"food":food,"water":water,"day":day,"hour":hour,"energy":energy,"installed":installed,"collected":collected,"garden_timer":garden_timer,"water_timer":water_timer}))
+	file.store_string(JSON.stringify({"version":1,"position":[p.x,p.y,p.z],"rotation":player.rotation.y,"inventory":inventory,"health":health,"food":food,"water":water,"day":day,"hour":hour,"energy":energy,"installed":installed,"collected":collected,"garden_timer":garden_timer,"water_timer":water_timer,"discovered":discovered}))
 	file.close()
 	hud.flash("Partida salva localmente.")
 
@@ -633,6 +713,10 @@ func restore(data: Dictionary) -> void:
 	hour=data.hour
 	garden_timer=data.get("garden_timer",0.0)
 	water_timer=data.get("water_timer",0.0)
+	discovered.clear()
+	for id in data.get("discovered",[]):
+		if Story.RECORDS.has(id) and id not in discovered:
+			discovered.append(id)
 	teleport(Vector3(data.position[0],data.position[1],data.position[2]),data.rotation)
 	hud.flash("Partida carregada.")
 
@@ -671,13 +755,14 @@ func self_test() -> void:
 	for i in range(20):
 		await get_tree().physics_frame
 	assert(player.is_on_floor())
+	discover_record("radio")
 	saving_test()
 
 func saving_test() -> void:
 	save_game()
 	var file := FileAccess.open(save_path,FileAccess.READ)
 	var data = JSON.parse_string(file.get_as_text())
-	assert(data.installed.expansion and data.collected.size() == 6)
+	assert(data.installed.expansion and data.collected.size() == 6 and "radio" in data.discovered)
 	file.close()
 	get_tree().set_meta("verify_selftest_restore",true)
 	load_game()
@@ -686,7 +771,7 @@ func verify_selftest_restore() -> void:
 	await get_tree().physics_frame
 	assert(installed.values().count(true) == 4)
 	assert(collected.size() == 6 and not is_instance_valid(pickups["wood_01"]))
-	assert(in_bunker() and inventory.food == 1)
+	assert(in_bunker() and inventory.food == 1 and "radio" in discovered)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path("user://subsolo_selftest.json"))
 	get_tree().remove_meta("verify_selftest_restore")
 	print("SUBSOLO SELF TEST PASS: aim ray, pickup, costs, expansion, consumption, travel, floor collision, save & reload")

@@ -1,4 +1,9 @@
 extends Control
+const TitleArt = preload("res://scripts/title_art.gd")
+var home: Control
+var diagnostic_shell: MarginContainer
+var home_status: Label
+var play_buttons: Array[Button] = []
 
 var trace: RichTextLabel
 var viewport: SubViewport
@@ -18,6 +23,7 @@ func _ready() -> void:
 	background.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(background)
 	var margins := MarginContainer.new()
+	diagnostic_shell = margins
 	margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	for side in ["left","right","top","bottom"]:
 		margins.add_theme_constant_override("margin_"+side, 24)
@@ -26,7 +32,7 @@ func _ready() -> void:
 	col.add_theme_constant_override("separation",10)
 	margins.add_child(col)
 	var heading := Label.new()
-	heading.text = "SUBSOLO  /  TESTE VULKAN 0.1.3"
+	heading.text = "SUBSOLO  /  DIAGNÓSTICO 0.2.0"
 	heading.add_theme_font_size_override("font_size", 30)
 	heading.add_theme_color_override("font_color",Color("#e5b875"))
 	col.add_child(heading)
@@ -67,11 +73,97 @@ func _ready() -> void:
 	copy.add_theme_font_size_override("font_size",20)
 	copy.pressed.connect(func(): DisplayServer.clipboard_set(StartupProbe.summary()); status.text="Relatório copiado. Cole na conversa.")
 	col.add_child(copy)
+	var back := Button.new()
+	back.text = "Voltar ao menu"
+	back.custom_minimum_size.y = 45
+	back.pressed.connect(func(): diagnostic_shell.hide(); home.show())
+	col.add_child(back)
+	build_home()
+	diagnostic_shell.visible = "--probe-smoke" in OS.get_cmdline_user_args()
+	home.visible = not diagnostic_shell.visible
 	StartupProbe.note("02 • Interface de diagnóstico criada")
 	refresh()
 	confirm_2d()
 	if "--probe-smoke" in OS.get_cmdline_user_args():
 		call_deferred("smoke_test")
+
+func build_home() -> void:
+	home = Control.new()
+	add_child(home)
+	home.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var art := TitleArt.new()
+	home.add_child(art)
+	art.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var content := VBoxContainer.new()
+	content.add_theme_constant_override("separation",15)
+	home.add_child(content)
+	content.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT)
+	content.offset_left = 62
+	content.offset_right = 550
+	content.offset_top = -248
+	content.offset_bottom = 248
+	var eyebrow := Label.new()
+	eyebrow.text = "VALE DA CINZA  /  ABRIGO 07"
+	eyebrow.add_theme_font_size_override("font_size",18)
+	eyebrow.add_theme_color_override("font_color",Color("#e9bd78"))
+	content.add_child(eyebrow)
+	var title := Label.new()
+	title.text = "SUBSOLO"
+	title.add_theme_font_size_override("font_size",69)
+	title.add_theme_color_override("font_color",Color("#f0efe4"))
+	content.add_child(title)
+	var teaser := Label.new()
+	teaser.text = "Após o Grande Silêncio, a superfície deixou de ser segura. Explore. Sobreviva. Reconstrua."
+	teaser.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	teaser.add_theme_font_size_override("font_size",20)
+	teaser.add_theme_color_override("font_color",Color("#c6d2cb"))
+	teaser.custom_minimum_size.y = 72
+	content.add_child(teaser)
+	var play := home_button(content,"NOVA PARTIDA",launch_game,true)
+	play_buttons.append(play)
+	var resume := home_button(content,"CONTINUAR",resume_game,false)
+	resume.disabled = not FileAccess.file_exists("user://subsolo_save_v1.json")
+	play_buttons.append(resume)
+	var diag := home_button(content,"Diagnóstico técnico",func(): home.hide(); diagnostic_shell.show(),false)
+	play_buttons.append(diag)
+	home_status = Label.new()
+	home_status.text = "0.2.0  ·  ALFA"
+	home_status.add_theme_color_override("font_color",Color("#abbcb2"))
+	home_status.add_theme_font_size_override("font_size",14)
+	content.add_child(home_status)
+
+func home_button(parent: Node, words: String, callback: Callable, main: bool) -> Button:
+	var b := Button.new()
+	b.text = words
+	b.custom_minimum_size.y = 58
+	b.add_theme_font_size_override("font_size",20)
+	for mode in ["normal","hover","pressed","disabled"]:
+		var style := StyleBoxFlat.new()
+		style.bg_color = Color("#cbb078") if main else Color(0.07,0.12,0.13,0.86)
+		if mode == "pressed" or mode == "hover":
+			style.bg_color = Color("#efc98c") if main else Color("#445e5a")
+		style.border_color = Color("#9eaa9a")
+		style.set_border_width_all(1)
+		style.set_corner_radius_all(10)
+		b.add_theme_stylebox_override(mode,style)
+	b.add_theme_color_override("font_color",Color("#182421") if main else Color("#e4ebdf"))
+	b.add_theme_color_override("font_hover_color",Color("#182421") if main else Color("#e4ebdf"))
+	b.add_theme_color_override("font_pressed_color",Color("#182421") if main else Color("#e4ebdf"))
+	b.pressed.connect(callback)
+	parent.add_child(b)
+	return b
+
+func resume_game() -> void:
+	var file := FileAccess.open("user://subsolo_save_v1.json",FileAccess.READ)
+	if file == null:
+		home_status.text = "Nenhuma partida salva."
+		return
+	var data = JSON.parse_string(file.get_as_text())
+	if not data is Dictionary or data.get("version") != 1:
+		home_status.text = "Partida incompatível."
+		return
+	get_tree().set_meta("pending_save",data)
+	launch_game()
 
 func make_button(parent: Node, title: String, action: Callable) -> void:
 	var b := Button.new()
@@ -161,7 +253,9 @@ func launch_game() -> void:
 	lock_tests(true)
 	StartupProbe.note("20 • Solicitado carregamento do jogo completo")
 	refresh()
-	status.text = "Carregando cenário original..."
+	status.text = "Carregando Vale da Cinza..."
+	if is_instance_valid(home_status): home_status.text = "Carregando..."
+	for btn in play_buttons: btn.disabled = true
 	await get_tree().process_frame
 	get_tree().call_deferred("change_scene_to_file","res://scenes/main.tscn")
 

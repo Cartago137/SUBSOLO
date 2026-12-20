@@ -1,4 +1,26 @@
 extends CanvasLayer
+const ActionIcon = preload("res://scripts/action_icon.gd")
+const INK := Color("#151e20")
+const TEXT := Color("#e8e8d9")
+const MUTED := Color("#a6b4af")
+const ACCENT := Color("#edbc74")
+var condition_bars: Array[ProgressBar] = []
+var condition_values: Array[Label] = []
+var stamina_panel: PanelContainer
+var stamina_bar: ProgressBar
+var stamina_label: Label
+var compass: Label
+var overlay: PanelContainer
+var overlay_title: Label
+var overlay_content: RichTextLabel
+var overlay_kind := ""
+var sprint_control: Button
+var pause_controls: Array[Button] = []
+var hot_buttons: Dictionary = {}
+var mobile_controls: Array[Button] = []
+var interact_control: Button
+var attack_control: Button
+var show_tip := true
 var world: Node3D
 var stats: Label
 var resources: Label
@@ -24,11 +46,11 @@ var touch_actions: Dictionary = {}
 var button_fingers: Dictionary = {}
 var captured_fingers: Dictionary = {}
 var pause_button: Button
-var crosshair: Label
+var crosshair: Control
 var goal_panel: PanelContainer
 var safe_padding := Vector4.ZERO
-const JOY_SIZE := Vector2(160, 160)
-const JOY_REST := Vector2(50, 50)
+const JOY_SIZE := Vector2(158, 158)
+const JOY_REST := Vector2(51, 51)
 const JOY_RADIUS := 55.0
 const TOUCH_LOOK_SENSITIVITY := 1.8
 
@@ -36,8 +58,9 @@ func panel_style(color: Color, edge: Color = Color("#66735d")) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = color
 	s.border_color = edge
+	s.anti_aliasing = true
 	s.set_border_width_all(1)
-	s.set_corner_radius_all(8)
+	s.set_corner_radius_all(12)
 	s.content_margin_left = 14
 	s.content_margin_right = 14
 	s.content_margin_top = 10
@@ -58,7 +81,7 @@ func label(parent: Node, words: String, font_size: int = 18, color: Color = Colo
 
 func make_panel(parent: Node, pos: Vector2, sz: Vector2) -> PanelContainer:
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", panel_style(Color(0.065,0.09,0.075,0.88)))
+	p.add_theme_stylebox_override("panel", panel_style(Color(0.055,0.085,0.095,0.88)))
 	p.position = pos
 	p.custom_minimum_size = sz
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -76,125 +99,239 @@ func button(parent: Node, title: String, callback: Callable) -> Button:
 	parent.add_child(b)
 	return b
 
+func place(control: Control, anchor: Control.LayoutPreset, offsets: Vector4) -> void:
+	control.set_anchors_and_offsets_preset(anchor)
+	control.offset_left = offsets.x
+	control.offset_top = offsets.y
+	control.offset_right = offsets.z
+	control.offset_bottom = offsets.w
+
+func bar(parent: Node, hue: Color, width: float, height: float) -> ProgressBar:
+	var b := ProgressBar.new()
+	b.custom_minimum_size = Vector2(width,height)
+	b.show_percentage = false
+	b.max_value = 100.0
+	b.value = 100.0
+	b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var bg := StyleBoxFlat.new()
+	bg.bg_color = Color("#354347")
+	bg.set_corner_radius_all(5)
+	var fg := StyleBoxFlat.new()
+	fg.bg_color = hue
+	fg.set_corner_radius_all(5)
+	b.add_theme_stylebox_override("background",bg)
+	b.add_theme_stylebox_override("fill",fg)
+	parent.add_child(b)
+	return b
+
+func stat_row(parent: Node, title: String, hue: Color) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation",7)
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(row)
+	var n := label(row,title,13,MUTED)
+	n.custom_minimum_size.x = 55
+	var b := bar(row,hue,92,8)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	condition_bars.append(b)
+	var value := label(row,"100",13,TEXT)
+	value.custom_minimum_size.x = 33
+	value.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	condition_values.append(value)
+
+func action_button(parent: Control, action: String, title: String, anchor: Control.LayoutPreset, rect: Vector4, primary: bool = false) -> Button:
+	var b := Button.new()
+	b.tooltip_text = title
+	b.focus_mode = Control.FOCUS_NONE
+	parent.add_child(b)
+	place(b,anchor,rect)
+	var radius := int(minf(rect.z-rect.x,rect.w-rect.y)/2)
+	var normal := StyleBoxFlat.new()
+	normal.bg_color = Color(0.08,0.12,0.14,0.73)
+	normal.border_color = ACCENT if primary else Color(0.55,0.67,0.64,0.8)
+	normal.set_border_width_all(2 if primary else 1)
+	normal.set_corner_radius_all(radius)
+	var pressed := normal.duplicate() as StyleBoxFlat
+	pressed.bg_color = Color("#6b6745")
+	pressed.border_color = ACCENT
+	b.add_theme_stylebox_override("normal",normal)
+	b.add_theme_stylebox_override("hover",pressed)
+	b.add_theme_stylebox_override("pressed",pressed)
+	var icon := ActionIcon.new()
+	icon.action = action
+	icon.tint = ACCENT if primary else TEXT
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(icon)
+	place(icon,Control.PRESET_CENTER,Vector4(-20,-25 if not title.is_empty() else -20,20,15 if not title.is_empty() else 20))
+	if not title.is_empty():
+		var legend := label(b,title,12,TEXT)
+		legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		place(legend,Control.PRESET_CENTER_BOTTOM,Vector4(-55,-27,55,-8))
+	register_touch_button(b,action)
+	hot_buttons[action] = b
+	return b
+
 func _ready() -> void:
 	is_touch = OS.has_feature("android") or OS.has_feature("ios")
 	root = Control.new()
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var top := make_panel(root, Vector2(22,20), Vector2(290,0))
+	var top := make_panel(root,Vector2(20,18),Vector2(230,0))
 	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation",5)
 	top.add_child(col)
-	label(col, "S U B S O L O", 25, Color("#e4ba72"))
-	location = label(col, "", 16, Color("#b5c6a6"))
-	stats = label(col, "", 17)
-	resources = label(col, "", 16)
-	var goal := make_panel(root, Vector2.ZERO, Vector2(310,0))
-	goal_panel = goal
-	goal.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	goal.offset_left = -340
-	goal.offset_right = -22
-	goal.offset_top = 20
+	location = label(col,"VALE DA CINZA  ·  DIA 01",14,ACCENT)
+	stat_row(col,"VIDA",Color("#c76b60"))
+	stat_row(col,"FOME",Color("#d9af68"))
+	stat_row(col,"SEDE",Color("#77a9bb"))
+	resources = label(col,"",12,MUTED)
+	stats = resources
+	var compass_card := make_panel(root,Vector2.ZERO,Vector2(196,0))
+	place(compass_card,Control.PRESET_CENTER_TOP,Vector4(-100,18,100,54))
+	compass = label(compass_card,"N   ·   000°",20,TEXT)
+	compass.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	goal_panel = make_panel(root,Vector2.ZERO,Vector2(252,0))
+	place(goal_panel,Control.PRESET_TOP_RIGHT,Vector4(-284,77,-20,152))
 	var v := VBoxContainer.new()
-	goal.add_child(v)
-	label(v, "OBJETIVO", 15, Color("#e4ba72"))
-	objective = label(v, "", 17)
+	v.add_theme_constant_override("separation",4)
+	goal_panel.add_child(v)
+	label(v,"PRÓXIMO PASSO  ·  OPCIONAL",12,ACCENT)
+	objective = label(v,"",15,TEXT)
 	objective.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	# The aim ray is the geometric center of the viewport, not the safe HUD area.
-	crosshair = label(self, "+", 27)
-	crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	crosshair.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	crosshair.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	crosshair.offset_left = -20
-	crosshair.offset_right = 20
-	crosshair.offset_top = -20
-	crosshair.offset_bottom = 20
-	hint = label(root, "", 20, Color("#ffe1a0"))
-	hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	hint.offset_left = -350
-	hint.offset_right = 350
-	hint.offset_top = 35
+	crosshair = Panel.new()
+	var aim_style := StyleBoxFlat.new()
+	aim_style.bg_color = Color(0.96,0.96,0.89,0.96)
+	aim_style.border_color = Color(0.08,0.12,0.12,0.8)
+	aim_style.set_border_width_all(1)
+	aim_style.set_corner_radius_all(5)
+	crosshair.add_theme_stylebox_override("panel",aim_style)
+	crosshair.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(crosshair)
+	place(crosshair,Control.PRESET_CENTER,Vector4(-4,-4,4,4))
+	hint = label(root,"",18,ACCENT)
+	place(hint,Control.PRESET_CENTER,Vector4(-350,28,350,63))
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	notice = label(root, "", 20)
-	notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	notice.offset_left = -460
-	notice.offset_right = 460
-	notice.offset_top = -105
+	notice = label(root,"",17,TEXT)
+	place(notice,Control.PRESET_CENTER_BOTTOM,Vector4(-390,-142,390,-110))
 	notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	intro = label(root, "WASD mover  •  Shift correr  •  E interagir  •  F / clique atacar  •  Esc pausar", 16, Color("#e2decd"))
-	intro.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	intro.offset_left = -550
-	intro.offset_right = 550
-	intro.offset_top = -37
+	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	stamina_panel = make_panel(root,Vector2.ZERO,Vector2(250,0))
+	place(stamina_panel,Control.PRESET_CENTER_BOTTOM,Vector4(-136,-95,136,-38))
+	var stamina_col := VBoxContainer.new()
+	stamina_col.add_theme_constant_override("separation",4)
+	stamina_panel.add_child(stamina_col)
+	stamina_label = label(stamina_col,"FÔLEGO",13,ACCENT)
+	stamina_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stamina_bar = bar(stamina_col,Color("#e6c475"),224,9)
+	stamina_panel.hide()
+	intro = label(root,"WASD  mover    Shift  correr    E  usar    F / clique  atacar    J  diário    I  mochila    Esc  menu",15,MUTED)
+	place(intro,Control.PRESET_CENTER_BOTTOM,Vector4(-550,-27,550,0))
 	intro.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	touch_root = Control.new()
 	touch_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(touch_root)
 	touch_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	joy = Panel.new()
-	joy.add_theme_stylebox_override("panel", panel_style(Color(0.09,0.13,0.1,0.58)))
-	joy.size = Vector2(160,160)
-	joy.position = Vector2(38, 0)
+	var base := panel_style(Color(0.08,0.12,0.14,0.52),Color(0.65,0.74,0.68,0.55))
+	base.set_corner_radius_all(80)
+	base.set_border_width_all(2)
+	joy.add_theme_stylebox_override("panel",base)
+	joy.size = JOY_SIZE
 	joy.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	touch_root.add_child(joy)
 	stick = Panel.new()
-	stick.add_theme_stylebox_override("panel", panel_style(Color(0.65,0.73,0.57,0.8)))
-	stick.size = Vector2(60,60)
-	stick.position = Vector2(50,50)
+	var knob := panel_style(Color(0.75,0.81,0.71,0.76),Color("#d3dbc5"))
+	knob.set_corner_radius_all(28)
+	stick.add_theme_stylebox_override("panel",knob)
+	stick.size = Vector2(56,56)
+	stick.position = JOY_REST
 	stick.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	joy.add_child(stick)
-	actions = VBoxContainer.new()
-	actions.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	actions.add_theme_constant_override("separation", 8)
-	touch_root.add_child(actions)
-	actions.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	actions.offset_left = -175
-	actions.offset_right = -26
-	actions.offset_top = -222
-	actions.offset_bottom = -26
-	var interact_button := button(actions, "INTERAGIR", world.interact)
-	var attack_button := button(actions, "ATAQUE", world.attack)
-	var sprint_button := button(actions, "CORRER", func(): pass)
-	pause_button = button(touch_root, "Ⅱ", world.toggle_pause)
-	pause_button.custom_minimum_size = Vector2(58, 48)
-	pause_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	pause_button.offset_left = -84
-	pause_button.offset_right = -26
-	pause_button.offset_top = 142
-	pause_button.offset_bottom = 190
-	register_touch_button(interact_button, "interact")
-	register_touch_button(attack_button, "attack")
-	register_touch_button(sprint_button, "sprint")
-	register_touch_button(pause_button, "pause")
+	# Three independent positions, not a single vertical stack.
+	interact_control = action_button(touch_root,"interact","USAR",Control.PRESET_BOTTOM_RIGHT,Vector4(-245,-122,-155,-32))
+	attack_control = action_button(touch_root,"attack","ATACAR",Control.PRESET_BOTTOM_RIGHT,Vector4(-129,-222,-27,-120),true)
+	sprint_control = action_button(touch_root,"sprint","CORRER",Control.PRESET_BOTTOM_LEFT,Vector4(207,-245,291,-161))
+	mobile_controls = [interact_control,attack_control,sprint_control]
+	# The top-right arrangement leaves the action/aim area clear.
+	action_button(touch_root,"bag","",Control.PRESET_TOP_RIGHT,Vector4(-187,18,-137,68))
+	action_button(touch_root,"journal","",Control.PRESET_TOP_RIGHT,Vector4(-126,18,-76,68))
+	pause_button = action_button(touch_root,"pause","",Control.PRESET_TOP_RIGHT,Vector4(-65,18,-15,68))
 	touch_root.visible = is_touch
 	intro.visible = not is_touch
 	pause_panel = PanelContainer.new()
-	pause_panel.add_theme_stylebox_override("panel", panel_style(Color("#19251e")))
+	pause_panel.add_theme_stylebox_override("panel",panel_style(INK,Color("#617676")))
 	root.add_child(pause_panel)
-	pause_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
-	pause_panel.offset_left = -215
-	pause_panel.offset_right = 215
-	pause_panel.offset_top = -170
-	pause_panel.offset_bottom = 170
+	place(pause_panel,Control.PRESET_CENTER,Vector4(-220,-285,220,285))
 	var menu := VBoxContainer.new()
-	menu.add_theme_constant_override("separation", 12)
+	menu.add_theme_constant_override("separation",7)
 	pause_panel.add_child(menu)
-	label(menu, "SUBSOLO", 34, Color("#e4ba72"))
-	label(menu, "Protótipo 0.1.3  /  Pausado", 19)
-	button(menu,"Continuar",world.toggle_pause)
-	button(menu,"Salvar partida",world.save_game)
-	button(menu,"Carregar partida",world.load_game)
-	button(menu,"Reiniciar",func(): get_tree().reload_current_scene())
-	button(menu,"Sair",func(): get_tree().quit())
+	label(menu,"SUBSOLO",29,ACCENT)
+	label(menu,"ABRIGO 07  ·  PAUSADO",14,MUTED)
+	pause_controls.append(button(menu,"Continuar",world.toggle_pause))
+	pause_controls.append(button(menu,"Mochila",func(): show_overlay("bag")))
+	pause_controls.append(button(menu,"Diário",func(): show_overlay("journal")))
+	pause_controls.append(button(menu,"Salvar partida",world.save_game))
+	pause_controls.append(button(menu,"Carregar partida",world.load_game))
+	var quality_button := button(menu,"Qualidade: "+world.quality_name(),func(): world.cycle_quality())
+	quality_button.pressed.connect(func(): quality_button.text = "Qualidade: "+world.quality_name())
+	pause_controls.append(quality_button)
+	var sound_button := button(menu,"Som: "+("Ligado" if world.soundscape.audio_on else "Desligado"),func(): world.soundscape.toggle())
+	sound_button.pressed.connect(func(): sound_button.text="Som: "+("Ligado" if world.soundscape.audio_on else "Desligado"))
+	pause_controls.append(sound_button)
+	pause_controls.append(button(menu,"Sair do jogo",func(): get_tree().quit()))
 	pause_panel.hide()
-	# Recompute from the viewport, including rotation/window-size changes.
+	overlay = PanelContainer.new()
+	overlay.add_theme_stylebox_override("panel",panel_style(INK,Color("#617676")))
+	root.add_child(overlay)
+	place(overlay,Control.PRESET_CENTER,Vector4(-300,-222,300,222))
+	var sheet := VBoxContainer.new()
+	sheet.add_theme_constant_override("separation",12)
+	overlay.add_child(sheet)
+	overlay_title = label(sheet,"",26,ACCENT)
+	overlay_content = RichTextLabel.new()
+	overlay_content.bbcode_enabled = false
+	overlay_content.add_theme_font_size_override("normal_font_size",18)
+	overlay_content.add_theme_color_override("default_color",TEXT)
+	overlay_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	overlay_content.custom_minimum_size.y = 260
+	sheet.add_child(overlay_content)
+	button(sheet,"Voltar",close_overlay)
+	overlay.hide()
 	get_viewport().size_changed.connect(refresh_layout)
 	touch_root.resized.connect(reset_touch)
-	goal_panel.resized.connect(align_pause_button)
 	refresh_layout.call_deferred()
+
+func show_overlay(kind: String) -> void:
+	if world.running:
+		world.toggle_pause()
+	overlay_kind = kind
+	pause_panel.hide()
+	overlay_title.text = "MOCHILA" if kind == "bag" else "DIÁRIO DE CAMPO"
+	if kind == "bag":
+		overlay_content.text = """SUPRIMENTOS
+
+Madeira    %d
+Sucata metálica    %d
+Alimentos    %d
+Água potável    %d
+
+ENERGIA DO ABRIGO   %d%%
+
+Use as estações do abrigo para melhorar equipamentos e consumir recursos.""" % [world.inventory.wood,world.inventory.metal,world.inventory.food,world.inventory.water,world.energy]
+	else:
+		overlay_content.text = world.journal_text()
+	overlay.show()
+
+func close_overlay() -> void:
+	overlay.hide()
+	overlay_kind = ""
+	if not world.running:
+		world.toggle_pause()
 
 func show_pause(value: bool) -> void:
 	reset_touch()
+	overlay.hide()
 	pause_panel.visible = value
 	touch_root.visible = is_touch and not value
 
@@ -209,12 +346,29 @@ func _process(delta: float) -> void:
 			notice.text = ""
 	if not is_instance_valid(world.player): return
 	var clock: int = int(world.hour)
-	location.text = "%s   •   DIA %d  %02d:%02d" % ["SUBSOLO" if world.in_bunker() else "SUPERFÍCIE",world.day,clock,int((world.hour - clock)*60)]
-	stats.text = "VIDA %d   FOME %d   SEDE %d\nFÔLEGO %d   ENERGIA %d" % [world.health,world.food,world.water,world.player.stamina,world.energy]
-	resources.text = "Madeira %d  •  Metal %d\nComida %d   •  Água %d" % [world.inventory.wood,world.inventory.metal,world.inventory.food,world.inventory.water]
+	location.text = "%s  ·  D%02d  %02d:%02d" % ["ABRIGO 07" if world.in_bunker() else "VALE DA CINZA",world.day,clock,int((world.hour-clock)*60)]
+	var values: Array[float] = [world.health,world.food,world.water]
+	for i in range(values.size()):
+		condition_bars[i].value = values[i]
+		condition_values[i].text = str(int(values[i]))
+	resources.text = "MAD %d   MET %d   EN %d%%" % [world.inventory.wood,world.inventory.metal,world.energy]
+	var heading := fposmod(-rad_to_deg(world.player.rotation.y),360.0)
+	var cardinal := ["N","NE","L","SE","S","SO","O","NO"][int((heading+22.5)/45.0)%8] as String
+	compass.text = "%s   ·   %03d°" % [cardinal,int(heading)]
 	objective.text = world.get_objective()
+	goal_panel.visible = world.running and show_tip
 	var target = world.get_target()
-	hint.text = ("E / TOQUE  •  " if is_touch else "E  •  ") + str(target.get_meta("label", "")) if target != null else ""
+	hint.text = ("USAR  ·  " if is_touch else "E  ·  ")+str(target.get_meta("label","")) if target != null else ""
+	interact_control.self_modulate = Color.WHITE if target != null else Color(1,1,1,0.66)
+	sprint_control.self_modulate = Color(1.4,1.18,0.83) if world.player.sprint_touch else Color.WHITE
+	stamina_panel.visible = world.running and world.player.stamina_visible()
+	stamina_bar.value = world.player.stamina
+	if world.player.is_sprinting:
+		stamina_label.text = "FÔLEGO"
+	elif world.player.stamina_delay > 0:
+		stamina_label.text = "FÔLEGO  ·  %.1fs" % world.player.stamina_delay
+	else:
+		stamina_label.text = "RECUPERANDO FÔLEGO"
 
 # Safe insets affect HUD controls only. The 3D view and aim center use the full viewport.
 func display_insets() -> Vector4:
@@ -241,12 +395,7 @@ func apply_insets(insets: Vector4) -> void:
 	root.offset_top = insets.y
 	root.offset_right = -insets.z
 	root.offset_bottom = -insets.w
-	align_pause_button()
 	reset_touch()
-
-func align_pause_button() -> void:
-	pause_button.offset_top = maxf(142.0, goal_panel.position.y + goal_panel.size.y + 16.0)
-	pause_button.offset_bottom = pause_button.offset_top + 48.0
 
 func reset_touch() -> void:
 	joy_id = -1
@@ -261,7 +410,7 @@ func reset_touch() -> void:
 	if is_instance_valid(stick):
 		stick.position = JOY_REST
 	if is_instance_valid(joy):
-		joy.position = Vector2(38, maxf(0, touch_root.size.y - JOY_SIZE.y - 40.0))
+		joy.position = Vector2(35, maxf(0, touch_root.size.y - JOY_SIZE.y - 34.0))
 
 func register_touch_button(b: Button, action: String) -> void:
 	touch_buttons.append(b)
@@ -285,7 +434,10 @@ func claim_button(index: int, b: Button) -> void:
 	match touch_actions[b]:
 		"interact": world.interact()
 		"attack": world.attack()
-		"sprint": world.player.sprint_touch = true
+		"sprint":
+			world.player.sprint_touch = not world.player.sprint_touch
+		"bag": show_overlay("bag")
+		"journal": show_overlay("journal")
 		"pause": world.toggle_pause()
 
 func release_finger(index: int) -> void:
@@ -294,14 +446,12 @@ func release_finger(index: int) -> void:
 		joy_id = -1
 		world.player.move_touch = Vector2.ZERO
 		stick.position = JOY_REST
-		joy.position = Vector2(38, maxf(0, touch_root.size.y - JOY_SIZE.y - 40.0))
+		joy.position = Vector2(35, maxf(0, touch_root.size.y - JOY_SIZE.y - 34.0))
 	if index == look_id:
 		look_id = -1
 	if button_fingers.has(index):
 		var b: Button = button_fingers[index]
 		b.modulate = Color.WHITE
-		if touch_actions[b] == "sprint":
-			world.player.sprint_touch = false
 		button_fingers.erase(index)
 
 func _notification(what: int) -> void:
@@ -313,6 +463,17 @@ func _notification(what: int) -> void:
 # Ownership is decided once at touch-down. Dragging over buttons or the joystick
 # never steals the look finger; touches in unused space remain available for look.
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_J:
+			get_viewport().set_input_as_handled()
+			if overlay.visible: close_overlay()
+			else: show_overlay("journal")
+			return
+		if event.keycode == KEY_I:
+			get_viewport().set_input_as_handled()
+			if overlay.visible: close_overlay()
+			else: show_overlay("bag")
+			return
 	if not is_touch or not is_instance_valid(world.player):
 		return
 	if event is InputEventScreenTouch:
@@ -334,7 +495,7 @@ func _input(event: InputEvent) -> void:
 		var safe := touch_root.get_global_rect()
 		# Only the lower-left movement zone is reserved. The upper left, center,
 		# right side and gaps between controls are all valid looking surfaces.
-		var movement_zone: bool = (event.position.x < safe.position.x + safe.size.x * 0.36 and event.position.y >= safe.position.y + safe.size.y * 0.48 and full.has_point(event.position))
+		var movement_zone: bool = (event.position.x < safe.position.x + safe.size.x * 0.30 and event.position.y >= safe.position.y + safe.size.y * 0.48 and full.has_point(event.position))
 		if movement_zone and joy_id == -1:
 			joy_id = event.index
 			joy_origin = event.position

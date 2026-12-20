@@ -54,6 +54,9 @@ func run() -> void:
 			check(safe.encloses(b.get_global_rect()), "%s button %s: %s" % [dimensions,b.text,b.get_global_rect()])
 		check(not hud.pause_button.get_global_rect().intersects(hud.goal_panel.get_global_rect()), "pause below objective")
 		check(safe.encloses(hud.joy.get_global_rect()), "joystick contained")
+		for i in range(3):
+			for j in range(i+1,3):
+				check(not hud.mobile_controls[i].get_global_rect().grow(10).intersects(hud.mobile_controls[j].get_global_rect()), "action buttons independently spaced")
 		var center := full.get_center()
 		var right_far := Vector2(safe.end.x-8, safe.position.y+safe.size.y*0.47)
 		var yaw: float = world.player.rotation.y
@@ -74,7 +77,10 @@ func run() -> void:
 		drag(viewport, 0, sprint_pos, Vector2(40,0))
 		check(hud.look_id == 0 and hud.button_fingers.size() == 1, "look retains ownership over controls")
 		touch(viewport, 2, sprint_pos, false)
-		check(not world.player.sprint_touch, "sprint released")
+		check(world.player.sprint_touch, "sprint remains toggled after release")
+		touch(viewport, 2, sprint_pos, true)
+		touch(viewport, 2, sprint_pos, false)
+		check(not world.player.sprint_touch, "second tap turns sprint off")
 		touch(viewport, 0, sprint_pos, false)
 		touch(viewport, 1, left, false)
 		check(hud.look_id == -1 and hud.joy_id == -1 and world.player.move_touch == Vector2.ZERO, "released fingers reset")
@@ -87,7 +93,45 @@ func run() -> void:
 		check(not world.running and hud.pause_panel.visible, "pause tap")
 		world.toggle_pause()
 		check(world.running and hud.look_id == -1 and hud.joy_id == -1, "resume resets")
+		var journal: Button = hud.hot_buttons["journal"]
+		touch(viewport, 6, journal.get_global_rect().get_center(), true)
+		touch(viewport, 6, journal.get_global_rect().get_center(), false)
+		check(hud.overlay.visible and not world.running and hud.overlay_title.text.contains("DIÁRIO"),"journal accessible")
+		hud.close_overlay()
+		check(world.running and not hud.overlay.visible,"journal close resumes")
 		print("MOBILE LAYOUT checked ", dimensions)
+	# Exact 3-second stamina gate, actual visual status logic and animation states.
+	world.player.stamina = 100.0
+	world.player.stamina_delay = 0.0
+	world.player.sprint_exhausted = false
+	world.player.advance_stamina(1.0,true,true)
+	check(is_equal_approx(world.player.stamina,85.0) and world.player.stamina_visible(),"running spends stamina and displays bar")
+	world.player.advance_stamina(2.99,false,false)
+	check(is_equal_approx(world.player.stamina,85.0),"no recovery for first 2.99 seconds")
+	world.player.advance_stamina(0.01,false,false)
+	check(is_equal_approx(world.player.stamina,85.0),"no recovery at 3 seconds boundary")
+	world.player.advance_stamina(0.5,false,false)
+	check(is_equal_approx(world.player.stamina,91.0),"recovery begins after three seconds")
+	world.player.advance_stamina(1.0,false,false)
+	check(not world.player.stamina_visible(),"full stamina hides bar")
+	var avatar = world.player.avatar
+	avatar.attack_time = 0.0
+	avatar.interact_time = 0.0
+	avatar.hurt_time = 0.0
+	avatar.phase = 0.0
+	avatar.animate(0.15,3.0,false)
+	check(avatar.state=="walk" and absf(avatar.thigh[0].rotation.x-avatar.thigh[1].rotation.x)>0.05,"animated walking joints")
+	avatar.animate(0.2,5.0,true)
+	check(avatar.state=="run","run animation")
+	avatar.strike()
+	avatar.animate(0.10,0.0,false)
+	check(avatar.state=="attack","attack animation")
+	avatar.animate(0.5,0.0,false)
+	check(avatar.state=="idle","idle animation")
+	world.discover_record("radio")
+	check("radio" in world.discovered and "Iara" in world.journal_text(),"optional story")
+	check(world.records.size()==4,"four discoverable records")
 	if not failed:
 		print("SUBSOLO MOBILE LAYOUT PASS")
+		print("SUBSOLO EVOLUTION PASS")
 	get_tree().quit(1 if failed else 0)

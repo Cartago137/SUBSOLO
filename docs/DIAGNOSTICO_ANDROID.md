@@ -8,3 +8,5 @@ Se fechar em qualquer etapa, reabra, toque Copiar relatório e cole na conversa.
 Os testes headless validam a lógica dos checkpoints, não a renderização real.
 
 A variante 0.1.2 Vulkan testa o mesmo código usando o renderizador Mobile e o driver Vulkan, sem fallback OpenGL. É um pacote separado.
+
+Na 0.2.0, abra a tela inicial e escolha Diagnóstico técnico para acessar os mesmos testes de GPU e copiar o relatório. Nova partida inicia o jogo diretamente; Continuar restaura o arquivo salvo do próprio pacote.

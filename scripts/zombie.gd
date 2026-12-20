@@ -6,9 +6,18 @@ var attack_clock := 0.0
 var wander_angle := 0.0
 var wander_clock := 0.0
 var game: Node3D
+var avatar: Node3D
+var dead := false
+var death_left := 0.85
+var windup := 0.0
 
 func _physics_process(delta: float) -> void:
 	if not is_instance_valid(player) or not game.running:
+		return
+	if dead:
+		death_left -= delta
+		avatar.animate(delta,0.0,false)
+		if death_left <= 0.0: queue_free()
 		return
 	hurt_cooldown = maxf(0.0, hurt_cooldown - delta)
 	attack_clock = maxf(0.0, attack_clock - delta)
@@ -25,24 +34,35 @@ func _physics_process(delta: float) -> void:
 			wander_angle += randf_range(-1.1, 1.1)
 		direction = Vector3(sin(wander_angle), 0, cos(wander_angle)) * 0.4
 	if direction.length() > 0.01:
-		rotation.y = atan2(direction.x, direction.z)
+		rotation.y = lerp_angle(rotation.y,atan2(-direction.x,-direction.z),clampf(delta*8.0,0,1))
 	var speed := 2.25 if game.is_night() else 1.5
+	if windup > 0.0: speed *= 0.25
 	velocity.x = direction.x * speed
 	velocity.z = direction.z * speed
 	velocity.y = -0.2 if is_on_floor() else velocity.y - 18 * delta
 	move_and_slide()
-	if active and flat.length() < 1.45 and attack_clock <= 0:
+	if windup > 0.0:
+		windup -= delta
+		if windup <= 0.0 and active and flat.length() < 1.75:
+			game.damage_player(9)
+	elif active and flat.length() < 1.45 and attack_clock <= 0:
 		attack_clock = 1.4
-		game.damage_player(9)
+		windup = 0.24
+		avatar.strike()
+	avatar.animate(delta,Vector2(velocity.x,velocity.z).length(),false)
 	if global_position.y < -4:
 		queue_free()
 
 func hit() -> bool:
-	if hurt_cooldown > 0:
+	if dead or hurt_cooldown > 0:
 		return false
 	hurt_cooldown = 0.25
 	health -= 1
+	avatar.stagger()
 	if health <= 0:
 		game.zombie_defeated(global_position)
-		queue_free()
+		dead = true
+		collision_layer = 0
+		collision_mask = 0
+		avatar.fall()
 	return true
