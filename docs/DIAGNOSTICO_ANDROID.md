@@ -6,3 +6,5 @@ Pacote separado com nome SUBSOLO Diagnóstico. Não substitui o jogo original 0.
 4. Toque em 3. Abrir jogo.
 Se fechar em qualquer etapa, reabra, toque Copiar relatório e cole na conversa. O relatório inclui somente checkpoints da aplicação, sem logs do sistema nem dados pessoais. Se a tela não abrir, isso também é evidência.
 Os testes headless validam a lógica dos checkpoints, não a renderização real.
+
+A variante 0.1.2 Vulkan testa o mesmo código usando o renderizador Mobile e o driver Vulkan, sem fallback OpenGL. É um pacote separado.

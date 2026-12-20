@@ -12,6 +12,7 @@ func _ready() -> void:
 			previous = f.get_as_text().strip_edges()
 			f.close()
 	note("00 • Autoload de diagnóstico iniciado")
+	note("Renderizador: %s | driver: %s | GPU: %s" % [RenderingServer.get_current_rendering_method(), RenderingServer.get_current_rendering_driver_name(),RenderingServer.get_video_adapter_name()])
 
 func note(message: String) -> void:
 	phase = message
@@ -24,4 +25,4 @@ func note(message: String) -> void:
 	print("SUBSOLO DIAG: ",message)
 
 func summary() -> String:
-	return "SUBSOLO 0.1.1-diagnóstico\n\nEXECUÇÃO ANTERIOR:\n" + (previous if not previous.is_empty() else "(primeira abertura)") + "\n\nEXECUÇÃO ATUAL:\n" + current
+	return "SUBSOLO 0.1.2-diagnóstico Vulkan\n\nEXECUÇÃO ANTERIOR:\n" + (previous if not previous.is_empty() else "(primeira abertura)") + "\n\nEXECUÇÃO ATUAL:\n" + current

@@ -26,3 +26,6 @@ Branch diagnostic/startup, commit 841116f043988bd291dcdccbe5c8e1e227c30775, run 
 
 ## 2026-12-20 13:17:48 -0300 — Evidência do diagnóstico 0.1.1
 Usuário enviou relatório: tela inicial 2D ativa (03); solicitou jogo completo (20), World._ready (21), ambiente (22/23), superfície (24), bunker (25), jogador (26), HUD (27), infectados (28) concluídos; app fecha antes do marcador 29 (cena ativa por 2s). Reabertura do diagnóstico bem-sucedida. Ainda não há marcadores 10/11/12 de testes 3D simples/sombras. Isso localiza o intervalo entre montagem completa e os primeiros quadros, mas não distingue renderização, física/processamento ou driver. Solicitei executar os dois testes isolados antes de definir correção.
+
+## 2026-12-20 — Comparação de renderizadores
+Usuário informou que tocar em qualquer um dos três botões 3D (3D simples, sombras/névoa e jogo completo) fecha a aplicação, embora a interface 2D funcione. Hipótese prioritária: inicialização/renderização 3D Compatibility/OpenGL ES no aparelho. Não é confirmação de causa nativa sem logcat. Experimento A/B: branch diagnostic/vulkan, versão 0.1.2-vulkan, pacote independente, engine 4.8 mantida, mesmos testes e cenário, renderizador Mobile/Vulkan explícito, fallback OpenGL desativado, relatório identifica renderer/driver/GPU. Headless self-test e smoke-test passaram, não validam GPU. Aguardar teste físico.

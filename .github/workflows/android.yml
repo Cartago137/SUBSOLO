@@ -1,7 +1,7 @@
 name: Android startup diagnostic APK
 on:
   push:
-    branches: [diagnostic/startup]
+    branches: [diagnostic/vulkan]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,7 +11,7 @@ jobs:
     timeout-minutes: 25
     env:
       GODOT_VERSION: '4.8'
-      APK_NAME: SUBSOLO-0.1.1-diagnostico.apk
+      APK_NAME: SUBSOLO-0.1.2-vulkan.apk
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v5
@@ -96,7 +96,7 @@ jobs:
       - name: Upload installable APK
         uses: actions/upload-artifact@v4
         with:
-          name: SUBSOLO-0.1.1-Diagnostico-Android
-          path: build/SUBSOLO-0.1.1-diagnostico.apk
+          name: SUBSOLO-0.1.2-Vulkan-Android
+          path: build/SUBSOLO-0.1.2-vulkan.apk
           if-no-files-found: error
           retention-days: 30

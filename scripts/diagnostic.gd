@@ -26,7 +26,7 @@ func _ready() -> void:
 	col.add_theme_constant_override("separation",10)
 	margins.add_child(col)
 	var heading := Label.new()
-	heading.text = "SUBSOLO  /  DIAGNÓSTICO 0.1.1"
+	heading.text = "SUBSOLO  /  DIAGNÓSTICO VULKAN 0.1.2"
 	heading.add_theme_font_size_override("font_size", 30)
 	heading.add_theme_color_override("font_color",Color("#e5b875"))
 	col.add_child(heading)
